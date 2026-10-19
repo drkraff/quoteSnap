@@ -83,17 +83,14 @@ appId: com.quotesnap.app
     visible: "Move to: Kitchen"
     timeout: 15000
 - takeScreenshot: 13-room
+# The line sits above "Move to". Another upward swipe scrolls the quantity off the top.
 - scrollUntilVisible:
     element:
       id: line-qty
-    direction: DOWN
+    direction: UP
     timeout: 20000
     visibilityPercentage: 100
-    centerElement: true
-- swipe:
-    start: "50%, 40%"
-    end: "50%, 28%"
-    duration: 400
+    centerElement: false
 - tapOn:
     id: line-qty
 - tapOn:
