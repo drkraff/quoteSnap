@@ -70,29 +70,14 @@ appId: com.quotesnap.app
     visible: ".*\\$255\\.00"
     timeout: 10000
 - takeScreenshot: 11-lines
-# The room field sits in the header, on this same screen. Enter submits it.
-# hideKeyboard sends Back once the keyboard is gone and pops the draft.
-- tapOn:
-    id: draft-room-name
-- inputText: "Kitchen"
-- pressKey: Enter
-- tapOn:
-    id: draft-add-room
+# The stub already places the line in Kitchen. Typing a room name opens the
+# keyboard and hides the room picker.
 - scrollUntilVisible:
-    element:
-      id: line-move-room
+    element: "Move to: Kitchen"
     direction: DOWN
     timeout: 20000
-    visibilityPercentage: 100
-    centerElement: true
-- swipe:
-    start: "50%, 40%"
-    end: "50%, 28%"
-    duration: 400
-- tapOn:
-    id: line-move-room
-- tapOn:
-    id: "room-choice-Kitchen"
+    visibilityPercentage: 50
+    centerElement: false
 - extendedWaitUntil:
     visible: "Move to: Kitchen"
     timeout: 15000

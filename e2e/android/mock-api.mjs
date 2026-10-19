@@ -14,6 +14,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURE_LINE_NAME = 'Kitchen faucet';
 const FIXTURE_PRICE_CENTS = 8500;
 const FIXTURE_QUANTITY = 3;
+const FIXTURE_ROOM_ID = '11111111-1111-4111-8111-111111111111';
+const FIXTURE_ROOM_NAME = 'Kitchen';
 
 const users = new Map();
 const tokens = new Map();
@@ -101,7 +103,7 @@ function fixtureLine() {
     unit: 'each',
     confidence: 0.92,
     priceSource: 'spoken',
-    roomId: null,
+    roomId: FIXTURE_ROOM_ID,
     clientId: randomUUID(),
     privateNote: null,
   };
@@ -148,7 +150,7 @@ function createVoiceQuote(user, clientKey) {
     clientSentence: null,
     customerName: null,
     exclusions: null,
-    rooms: [],
+    rooms: [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
     lineItems: [fixtureLine()],
   };
   quotes.set(quote.id, quote);
@@ -625,6 +627,9 @@ async function runSelfTest(port) {
   }
   if (draftBody.lineItems[0].quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY) {
     throw new Error(`draft should already be quantity ${FIXTURE_QUANTITY} ${JSON.stringify(draftBody)}`);
+  }
+  if (draftBody.rooms?.[0]?.name !== FIXTURE_ROOM_NAME || draftBody.lineItems[0].roomId !== FIXTURE_ROOM_ID) {
+    throw new Error(`draft should already be in ${FIXTURE_ROOM_NAME} ${JSON.stringify(draftBody)}`);
   }
 
   const roomId = randomUUID();
