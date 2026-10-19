@@ -54,6 +54,35 @@ appId: com.quotesnap.app
     visible: ".*\\$255\\.00"
     timeout: 15000
 - takeScreenshot: 10-quote-ready
+# "Building your quote" mounts the draft before the stub rooms arrive, and
+# that screen keeps the empty room list. Relaunch so the saved Kitchen room
+# is what the draft renders.
+- launchApp:
+    clearState: false
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: quotes-record
+    commands:
+      - tapOn:
+          text: "Close app"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: quotes-record
+          timeout: 15000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: quotes-record
+    timeout: 90000
+- extendedWaitUntil:
+    visible: ".*Draft.*"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: ".*\\$255\\.00"
+    timeout: 15000
 - tapOn:
     id: quote-row
 # The header fills the first screen. The spoken line is the next row.

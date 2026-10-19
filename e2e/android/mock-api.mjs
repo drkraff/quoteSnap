@@ -508,6 +508,9 @@ async function handle(req, res) {
       send(res, 404, { error: 'Draft not found' });
       return;
     }
+    logLine(
+      `GET /voice/draft/${quote.id} rooms=${quote.rooms.length} lineRoom=${quote.lineItems[0]?.roomId ?? ''} qty=${quote.lineItems[0]?.quantity ?? ''}`,
+    );
     send(res, 200, {
       quoteId: quote.id,
       totalCents: quote.totalCents,
