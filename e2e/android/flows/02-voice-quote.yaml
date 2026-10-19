@@ -98,11 +98,15 @@ appId: com.quotesnap.app
     id: line-qty
 - tapOn:
     id: line-qty-input
-- eraseText
+# Default eraseText deletes 50 characters and the extras land in the phone field.
+- eraseText: 1
 - inputText: "3"
 - pressKey: Enter
 # Blur commits the quantity. hideKeyboard would press Back and leave the draft.
 - tapOn: "Line total"
+- extendedWaitUntil:
+    visible: ".*\\$255\\.00"
+    timeout: 10000
 - takeScreenshot: 12-quantity
 - scrollUntilVisible:
     element:
@@ -120,6 +124,8 @@ appId: com.quotesnap.app
     timeout: 40000
 - takeScreenshot: 15-share
 - pressKey: back
+# Closing the sheet asks whether the quote was sent. Not yet leaves prices editable.
+- tapOn: "NOT YET"
 - extendedWaitUntil:
     visible:
       id: header-logout
