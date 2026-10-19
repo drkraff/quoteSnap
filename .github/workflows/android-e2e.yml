@@ -72,9 +72,20 @@ jobs:
           script: npm run android:e2e -- --assume-emulator --skip-build
 
       # sdkmanager sometimes unpacks a truncated emulator zip ("unknown archive").
-      # A second attempt downloads it again on the same runner.
-      - name: Retry emulator after a bad SDK download
+      # Retry that once. A Maestro failure already spent the boot, so do not boot again.
+      - name: Check whether Maestro started
+        id: maestro
         if: steps.emulator.outcome == 'failure'
+        run: |
+          if [[ -f artifacts/android-e2e/maestro-started ]]; then
+            echo "started=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "started=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Retry emulator after a bad SDK download
+        id: retry
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -85,6 +96,14 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
           script: npm run android:e2e -- --assume-emulator --skip-build
+
+      - name: Fail the job when Maestro failed
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started == 'true'
+        run: exit 1
+
+      - name: Fail the job when the emulator retry failed
+        if: steps.retry.outcome == 'failure'
+        run: exit 1
 
       - name: Upload screenshots
         if: always()

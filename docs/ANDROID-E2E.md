@@ -39,7 +39,7 @@ node e2e/android/mock-api.mjs --self-test  # stub only, no emulator
 
 ## What the stub does
 
-`e2e/android/mock-api.mjs` speaks the slice of the API this flow calls: register, login, refresh, logout, onboarding profile, catalog list, quote read/write, and voice upload/status/draft.
+`e2e/android/mock-api.mjs` speaks the slice of the API this flow calls: register, login, refresh, logout, onboarding profile, catalog list and create (the hourly rate becomes a Labor item), quote read/write, and voice upload/status/draft.
 
 `POST /voice/upload` stores the audio bytes and returns a job. `GET /voice/status/:jobId` is immediately `complete`. `GET /voice/draft/:quoteId` returns one spoken line, **Kitchen faucet**, quantity 1, $85.00, no room. Nothing in this path calls OpenAI or Cloudflare R2.
 
@@ -57,6 +57,6 @@ Screenshots are named `01-login` through `17-logged-in-quote`.
 
 ## GitHub Actions
 
-[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner`, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. A truncated emulator zip is retried once.
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner`, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. A truncated emulator zip is retried once. A Maestro failure is not retried.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

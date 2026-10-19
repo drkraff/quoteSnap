@@ -31,8 +31,9 @@ appId: com.quotesnap.app
     timeout: 20000
 - takeScreenshot: 09-building-quote
 - tapOn: "Quotes"
+# The row text is "Draft · $85.00". An exact "Draft" does not match.
 - extendedWaitUntil:
-    visible: "Draft"
+    visible: ".*Draft.*"
     timeout: 45000
 - takeScreenshot: 10-quote-ready
 - tapOn:

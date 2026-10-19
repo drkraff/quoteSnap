@@ -18,6 +18,8 @@ const users = new Map();
 const tokens = new Map();
 const quotes = new Map();
 const clientKeys = new Map();
+const catalog = new Map();
+const catalogKeys = new Map();
 
 function nowIso() {
   return new Date().toISOString();
@@ -185,6 +187,23 @@ function send(res, status, body) {
   res.end(payload);
 }
 
+function logLine(message) {
+  console.log(`${new Date().toISOString()} ${message}`);
+}
+
+function catalogJson(item) {
+  return {
+    id: item.id,
+    name: item.name,
+    unit: item.unit,
+    unitPriceCents: item.unitPriceCents,
+    tradeCategory: item.tradeCategory,
+    isArchived: item.isArchived === true,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+}
+
 function applyQuoteWrite(quote, body) {
   if (typeof body.status === 'string' && body.status.trim() !== '') quote.status = body.status;
   if (body.customerPhone !== undefined) quote.customerPhone = body.customerPhone ?? null;
@@ -216,6 +235,7 @@ async function handle(req, res) {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const { pathname } = url;
   const method = req.method ?? 'GET';
+  logLine(`-> ${method} ${pathname}${url.search}`);
   const raw = await readBody(req);
   const isJson = (req.headers['content-type'] ?? '').includes('application/json');
   let body = {};
@@ -310,15 +330,88 @@ async function handle(req, res) {
   }
 
   if (method === 'GET' && pathname === '/catalog') {
-    send(res, 200, { items: [] });
+    const items = [...catalog.values()]
+      .filter((item) => item.contractorId === user.id && item.isArchived !== true)
+      .map(catalogJson);
+    logLine(`GET /catalog user=${user.id} items=${items.length}`);
+    send(res, 200, { items });
+    return;
+  }
+
+  if (method === 'POST' && pathname === '/catalog') {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const unit = typeof body.unit === 'string' ? body.unit.trim() : '';
+    const cents = body.unitPriceCents;
+    if (name === '' || unit === '' || !Number.isInteger(cents) || cents <= 0) {
+      logLine(`POST /catalog 400 name=${JSON.stringify(name)} unit=${JSON.stringify(unit)}`);
+      send(res, 400, { error: 'name, unit, and unitPriceCents are required' });
+      return;
+    }
+    const clientKey = typeof body.clientKey === 'string' ? body.clientKey : '';
+    const existingId = clientKey ? catalogKeys.get(`${user.id}:${clientKey}`) : undefined;
+    if (existingId && catalog.has(existingId)) {
+      logLine(`POST /catalog replay ${existingId}`);
+      send(res, 200, { item: catalogJson(catalog.get(existingId)) });
+      return;
+    }
+    const createdAt = nowIso();
+    const item = {
+      id: randomUUID(),
+      contractorId: user.id,
+      name,
+      unit,
+      unitPriceCents: cents,
+      tradeCategory: typeof body.tradeCategory === 'string' ? body.tradeCategory : null,
+      isArchived: false,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    catalog.set(item.id, item);
+    if (clientKey) catalogKeys.set(`${user.id}:${clientKey}`, item.id);
+    logLine(`POST /catalog created ${item.id} ${name}`);
+    send(res, 201, { item: catalogJson(item) });
+    return;
+  }
+
+  const catalogMatch = /^\/catalog\/([^/]+)$/.exec(pathname);
+  if (catalogMatch && method === 'PUT') {
+    const item = catalog.get(catalogMatch[1]);
+    if (!item || item.contractorId !== user.id) {
+      send(res, 404, { error: 'Catalog item not found' });
+      return;
+    }
+    if (typeof body.name === 'string' && body.name.trim() !== '') item.name = body.name.trim();
+    if (typeof body.unit === 'string' && body.unit.trim() !== '') item.unit = body.unit.trim();
+    if (Number.isInteger(body.unitPriceCents) && body.unitPriceCents > 0) {
+      item.unitPriceCents = body.unitPriceCents;
+    }
+    if (typeof body.tradeCategory === 'string') item.tradeCategory = body.tradeCategory;
+    item.updatedAt = nowIso();
+    send(res, 200, { item: catalogJson(item) });
+    return;
+  }
+  const catalogArchive = /^\/catalog\/([^/]+)\/archive$/.exec(pathname);
+  if (catalogArchive && method === 'PATCH') {
+    const item = catalog.get(catalogArchive[1]);
+    if (!item || item.contractorId !== user.id) {
+      send(res, 404, { error: 'Catalog item not found' });
+      return;
+    }
+    item.isArchived = body.archived !== false;
+    item.updatedAt = nowIso();
+    send(res, 200, { archived: item.isArchived });
     return;
   }
 
   if (method === 'GET' && pathname === '/quotes') {
     const archived = url.searchParams.get('archived') === 'true';
-    const list = [...quotes.values()]
-      .filter((quote) => quote.contractorId === user.id && quote.isArchived === archived)
+    const owned = [...quotes.values()].filter((quote) => quote.contractorId === user.id);
+    const list = owned
+      .filter((quote) => (quote.isArchived === true) === archived)
       .map((quote) => ({ ...quoteJson(quote), lineItems: quote.lineItems }));
+    logLine(
+      `GET /quotes user=${user.id} archived=${archived} returned=${list.length} owned=${owned.length} all=${quotes.size}`,
+    );
     send(res, 200, { quotes: list });
     return;
   }
@@ -385,6 +478,9 @@ async function handle(req, res) {
       mkdirSync(audioDir, { recursive: true });
       writeFileSync(path.join(audioDir, `${quote.id}.bin`), raw);
     }
+    logLine(
+      `POST /voice/upload user=${user.id} quote=${quote.id} clientKey=${clientKey ?? ''} quotes=${quotes.size}`,
+    );
     send(res, 202, { jobId: quote.voiceJobId, quoteId: quote.id });
     return;
   }
@@ -429,6 +525,7 @@ async function handle(req, res) {
     return;
   }
 
+  logLine(`${method} ${pathname} 404`);
   send(res, 404, { error: 'Not found' });
 }
 
@@ -476,6 +573,35 @@ async function runSelfTest(port) {
     }),
   });
   if (profile.status !== 200) throw new Error(`profile ${profile.status}`);
+
+  const labor = await fetch(`${base}/catalog`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Labor',
+      unit: 'hour',
+      unitPriceCents: 7500,
+      tradeCategory: 'plumbing',
+      clientKey: 'local-labor',
+    }),
+  });
+  if (labor.status !== 201) throw new Error(`catalog ${labor.status}`);
+  const laborAgain = await fetch(`${base}/catalog`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Labor',
+      unit: 'hour',
+      unitPriceCents: 7500,
+      tradeCategory: 'plumbing',
+      clientKey: 'local-labor',
+    }),
+  });
+  const laborBody = await labor.json();
+  const laborReplay = await laborAgain.json();
+  if (laborAgain.status !== 200 || laborReplay.item?.id !== laborBody.item?.id) {
+    throw new Error('catalog clientKey did not replay');
+  }
 
   const form = new FormData();
   form.append('audio', new Blob([wav], { type: 'audio/wav' }), 'sample-quote.wav');

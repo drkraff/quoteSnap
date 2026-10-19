@@ -377,6 +377,8 @@ run_maestro() {
   mkdir -p "$out"
   # Software emulation can take well over the default ~20s to install the driver.
   export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}"
+  # The workflow retries a truncated emulator zip only when Maestro never started.
+  touch "$ARTIFACTS/maestro-started"
   set +e
   maestro test --test-output-dir "$out" \
     "$ROOT/e2e/android/flows/01-signup.yaml" \
