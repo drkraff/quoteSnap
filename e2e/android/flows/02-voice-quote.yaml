@@ -116,8 +116,10 @@ appId: com.quotesnap.app
     timeout: 40000
 - takeScreenshot: 15-share
 - pressKey: back
-# Closing the sheet asks whether the quote was sent. Not yet leaves prices editable.
+# Closing the sheet asks whether the quote was sent. Not yet leaves prices
+# editable, then confirms the share was cancelled.
 - tapOn: "NOT YET"
+- tapOn: "OK"
 - extendedWaitUntil:
     visible:
       id: header-logout
