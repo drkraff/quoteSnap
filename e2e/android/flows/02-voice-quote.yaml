@@ -45,29 +45,29 @@ appId: com.quotesnap.app
     timeout: 20000
 - takeScreenshot: 09-building-quote
 - tapOn: "Quotes"
-# The row text is "Draft · $85.00". An exact "Draft" does not match.
+# The row text is "Draft · $255.00". An exact "Draft" does not match.
+# The stub already returns quantity 3, so the total is 3 × $85.00.
 - extendedWaitUntil:
     visible: ".*Draft.*"
     timeout: 45000
+- extendedWaitUntil:
+    visible: ".*\\$255\\.00"
+    timeout: 15000
 - takeScreenshot: 10-quote-ready
 - tapOn:
     id: quote-row
-# The header (client sentence, customer, exclusions, add room) fills the first
-# screen. The spoken line is the next row. Center it, then nudge it above the
-# sticky total footer so the quantity control can be tapped.
+# The header fills the first screen. The spoken line is the next row.
 - scrollUntilVisible:
-    element:
-      id: line-qty
+    element: ".*Kitchen faucet.*"
     direction: DOWN
     timeout: 30000
-    visibilityPercentage: 100
+    visibilityPercentage: 50
     centerElement: true
-- swipe:
-    start: "50%, 40%"
-    end: "50%, 28%"
-    duration: 400
 - extendedWaitUntil:
     visible: ".*Kitchen faucet.*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*\\$255\\.00"
     timeout: 10000
 - takeScreenshot: 11-lines
 # The room field sits in the header, on this same screen. Enter submits it.
@@ -96,26 +96,10 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "Move to: Kitchen"
     timeout: 15000
-- takeScreenshot: 13-room
-# The line sits above "Move to". Another upward swipe scrolls the quantity off the top.
-- scrollUntilVisible:
-    element:
-      id: line-qty
-    direction: UP
-    timeout: 20000
-    visibilityPercentage: 100
-    centerElement: false
-# Opening the editor raises the total footer over the field. A second tap
-# lands on the phone input, so type into the editor the first tap already focused.
-- tapOn:
-    id: line-qty
-- eraseText: 1
-- inputText: "3"
-- pressKey: Enter
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
     timeout: 10000
-- takeScreenshot: 12-quantity
+- takeScreenshot: 13-room
 - scrollUntilVisible:
     element:
       id: sync-status

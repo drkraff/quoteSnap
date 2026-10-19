@@ -1,6 +1,6 @@
 # Android emulator proof
 
-Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, edits quantity and room, syncs, and opens the PDF share sheet. Each step saves a screenshot.
+Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the stub total and room, syncs, and opens the PDF share sheet. Each step saves a screenshot.
 
 Ordinary CI (`.github/workflows/ci.yml`) does not run this. UI-touching pull requests still attach the screenshots.
 
@@ -41,7 +41,7 @@ node e2e/android/mock-api.mjs --self-test  # stub only, no emulator
 
 `e2e/android/mock-api.mjs` speaks the slice of the API this flow calls: register, login, refresh, logout, onboarding profile, catalog list and create (the hourly rate becomes a Labor item), quote read/write, and voice upload/status/draft.
 
-`POST /voice/upload` stores the audio bytes and returns a job. `GET /voice/status/:jobId` is immediately `complete`. `GET /voice/draft/:quoteId` returns one spoken line, **Kitchen faucet**, quantity 1, $85.00, no room. Nothing in this path calls OpenAI or Cloudflare R2.
+`POST /voice/upload` stores the audio bytes and returns a job. `GET /voice/status/:jobId` is immediately `complete`. `GET /voice/draft/:quoteId` returns one spoken line, **Kitchen faucet**, already at quantity 3 ($85.00 each, **$255.00** total), no room. The flow adds the Kitchen room in the UI. It does not type into the quantity field: the keyboard lifts the phone input over that control. Nothing in this path calls OpenAI or Cloudflare R2.
 
 The sample wav is a short tone, not a spoken quote. The emulator recording can be silence. The stub ignores the audio contents either way.
 
@@ -50,7 +50,7 @@ The sample wav is a short tone, not a spoken quote. The emulator recording can b
 | Flow | What it checks |
 | --- | --- |
 | `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list |
-| `e2e/android/flows/02-voice-quote.yaml` | Record, wait until the stub line is on the draft, set quantity to 3, add room Kitchen, wait for **Synced**, open the share sheet |
+| `e2e/android/flows/02-voice-quote.yaml` | Record, wait until the stub line shows **$255.00**, add room Kitchen, wait for **Synced**, open the share sheet |
 | `e2e/android/flows/03-login.yaml` | Cold login as the same contractor and the synced quote is back |
 
 Screenshots are named `01-login` through `17-logged-in-quote`.

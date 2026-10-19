@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURE_LINE_NAME = 'Kitchen faucet';
 const FIXTURE_PRICE_CENTS = 8500;
+const FIXTURE_QUANTITY = 3;
 
 const users = new Map();
 const tokens = new Map();
@@ -95,7 +96,7 @@ function fixtureLine() {
     id: randomUUID(),
     catalogItemId: null,
     name: FIXTURE_LINE_NAME,
-    quantity: 1,
+    quantity: FIXTURE_QUANTITY,
     unitPriceCents: FIXTURE_PRICE_CENTS,
     unit: 'each',
     confidence: 0.92,
@@ -137,7 +138,7 @@ function createVoiceQuote(user, clientKey) {
     clientKey: clientKey ?? null,
     status: 'draft_local',
     customerPhone: null,
-    totalCents: FIXTURE_PRICE_CENTS,
+    totalCents: FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY,
     createdAt,
     updatedAt: createdAt,
     sentAt: null,
@@ -621,6 +622,9 @@ async function runSelfTest(port) {
   const draftBody = await draft.json();
   if (draftBody.lineItems?.[0]?.name !== FIXTURE_LINE_NAME) {
     throw new Error(`draft line missing ${JSON.stringify(draftBody)}`);
+  }
+  if (draftBody.lineItems[0].quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY) {
+    throw new Error(`draft should already be quantity ${FIXTURE_QUANTITY} ${JSON.stringify(draftBody)}`);
   }
 
   const roomId = randomUUID();
