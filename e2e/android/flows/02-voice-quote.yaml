@@ -105,16 +105,13 @@ appId: com.quotesnap.app
     timeout: 20000
     visibilityPercentage: 100
     centerElement: false
+# Opening the editor raises the total footer over the field. A second tap
+# lands on the phone input, so type into the editor the first tap already focused.
 - tapOn:
     id: line-qty
-- tapOn:
-    id: line-qty-input
-# Default eraseText deletes 50 characters and the extras land in the phone field.
 - eraseText: 1
 - inputText: "3"
 - pressKey: Enter
-# Blur commits the quantity. hideKeyboard would press Back and leave the draft.
-- tapOn: "Line total"
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
     timeout: 10000
