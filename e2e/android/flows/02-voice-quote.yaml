@@ -18,10 +18,11 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "Tap to stop"
     timeout: 20000
-- takeScreenshot: 08-voice-recording
+# The timer keeps running while Maestro screenshots, so an exact "00:02" is already gone.
 - extendedWaitUntil:
-    visible: "00:02"
-    timeout: 10000
+    visible: "00:0[2-9]|00:[1-9][0-9]"
+    timeout: 20000
+- takeScreenshot: 08-voice-recording
 - tapOn:
     id: voice-mic
 - extendedWaitUntil:

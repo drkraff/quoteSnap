@@ -31,6 +31,7 @@ The script:
 Useful flags:
 
 ```bash
+npm run android:e2e -- --build-only        # prebuild and assembleDebug, then stop
 npm run android:e2e -- --assume-emulator   # CI already booted the emulator
 npm run android:e2e -- --skip-build        # reinstall the existing debug APK
 node e2e/android/mock-api.mjs --self-test  # stub only, no emulator

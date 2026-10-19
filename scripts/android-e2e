@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ARTIFACTS="${ANDROID_E2E_ARTIFACTS:-$ROOT/artifacts/android-e2e}"
 ASSUME_EMULATOR=0
 SKIP_BUILD=0
+BUILD_ONLY=0
 STARTED_EMULATOR=0
 MOCK_PID=""
 METRO_PID=""
@@ -16,8 +17,9 @@ for arg in "$@"; do
   case "$arg" in
     --assume-emulator) ASSUME_EMULATOR=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --build-only) BUILD_ONLY=1 ;;
     -h|--help)
-      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build]"
+      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build] [--build-only]"
       exit 0
       ;;
     *)
@@ -79,7 +81,7 @@ ensure_build_packages() {
   [[ -d "$ANDROID_HOME/build-tools/35.0.0" ]] || missing+=("build-tools;35.0.0")
   [[ -d "$ANDROID_HOME/ndk/26.1.10909125" ]] || missing+=("ndk;26.1.10909125")
   [[ -d "$ANDROID_HOME/cmake/3.22.1" ]] || missing+=("cmake;3.22.1")
-  if [[ "$ASSUME_EMULATOR" != 1 ]]; then
+  if [[ "$ASSUME_EMULATOR" != 1 && "$BUILD_ONLY" != 1 ]]; then
     [[ -x "$ANDROID_HOME/emulator/emulator" ]] || missing+=("emulator")
     [[ -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64" ]] || missing+=("system-images;android-34;google_apis;x86_64")
   fi
@@ -319,7 +321,7 @@ build_apk() {
   if [[ -n "$(tail -c1 "$props" || true)" ]]; then
     echo >>"$props"
   fi
-  local heap="1536m"
+  local heap="2048m"
   local meta="512m"
   if [[ "$ASSUME_EMULATOR" == 1 ]]; then
     # The CI emulator is already resident. Keep Gradle under the runner's RAM.
@@ -393,6 +395,12 @@ run_maestro() {
 
 ensure_sdk
 ensure_path
+if [[ "$BUILD_ONLY" == 1 ]]; then
+  node "$ROOT/e2e/android/mock-api.mjs" --self-test
+  build_apk
+  echo "Debug APK is ready"
+  exit 0
+fi
 start_mock
 build_apk
 boot_emulator

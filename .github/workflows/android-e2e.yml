@@ -43,6 +43,10 @@ jobs:
           curl -Ls "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
+      # D8 runs out of heap if Gradle shares the runner with a 2GB emulator.
+      - name: Build debug APK
+        run: npm run android:e2e -- --build-only
+
       # ubuntu-latest has /dev/kvm, but the runner user cannot open it until this
       # udev rule runs. Without it the emulator action turns acceleration off.
       - name: Enable KVM
@@ -65,7 +69,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
-          script: npm run android:e2e -- --assume-emulator
+          script: npm run android:e2e -- --assume-emulator --skip-build
 
       # sdkmanager sometimes unpacks a truncated emulator zip ("unknown archive").
       # A second attempt downloads it again on the same runner.
@@ -80,7 +84,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
-          script: npm run android:e2e -- --assume-emulator
+          script: npm run android:e2e -- --assume-emulator --skip-build
 
       - name: Upload screenshots
         if: always()
