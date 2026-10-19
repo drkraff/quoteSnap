@@ -1,0 +1,391 @@
+#!/usr/bin/env bash
+# Boot a headless Android emulator, install apps/mobile, and run Maestro.
+# Voice transcription is the stub in e2e/android/mock-api.mjs (no paid API keys).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ARTIFACTS="${ANDROID_E2E_ARTIFACTS:-$ROOT/artifacts/android-e2e}"
+ASSUME_EMULATOR=0
+SKIP_BUILD=0
+STARTED_EMULATOR=0
+MOCK_PID=""
+METRO_PID=""
+AVD_NAME="${ANDROID_E2E_AVD:-vela-e2e}"
+
+for arg in "$@"; do
+  case "$arg" in
+    --assume-emulator) ASSUME_EMULATOR=1 ;;
+    --skip-build) SKIP_BUILD=1 ;;
+    -h|--help)
+      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+mkdir -p "$ARTIFACTS"
+export ANDROID_E2E_AUDIO_DIR="$ARTIFACTS/audio"
+export EXPO_NO_TELEMETRY=1
+export CI="${CI:-1}"
+
+cleanup() {
+  local status=$?
+  if [[ -n "$METRO_PID" ]]; then
+    kill "$METRO_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$MOCK_PID" ]]; then
+    kill "$MOCK_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ "$STARTED_EMULATOR" == 1 ]]; then
+    adb emu kill >/dev/null 2>&1 || true
+  fi
+  if [[ -d /opt/cursor/artifacts ]]; then
+    mkdir -p /opt/cursor/artifacts/android-e2e
+    find "$ARTIFACTS" -name '*.png' -exec cp -f {} /opt/cursor/artifacts/android-e2e/ \; || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+kvm_ok() {
+  [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]
+}
+
+emulator_connected() {
+  adb devices 2>/dev/null | awk 'NR>1 && $2=="device" && $1 ~ /^emulator-/ { found=1 } END { exit found ? 0 : 1 }'
+}
+
+install_cmdline_tools() {
+  local sdk="$1"
+  mkdir -p "$sdk/cmdline-tools"
+  if [[ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]]; then
+    return
+  fi
+  curl -fsSL -o /tmp/android-cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+  rm -rf /tmp/android-cmdline-tools
+  unzip -q /tmp/android-cmdtools.zip -d /tmp/android-cmdline-tools
+  rm -rf "$sdk/cmdline-tools/latest"
+  mv /tmp/android-cmdline-tools/cmdline-tools "$sdk/cmdline-tools/latest"
+}
+
+ensure_build_packages() {
+  local missing=()
+  [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=("platform-tools")
+  [[ -d "$ANDROID_HOME/platforms/android-35" ]] || missing+=("platforms;android-35")
+  [[ -d "$ANDROID_HOME/build-tools/35.0.0" ]] || missing+=("build-tools;35.0.0")
+  [[ -d "$ANDROID_HOME/ndk/26.1.10909125" ]] || missing+=("ndk;26.1.10909125")
+  [[ -d "$ANDROID_HOME/cmake/3.22.1" ]] || missing+=("cmake;3.22.1")
+  if [[ "$ASSUME_EMULATOR" != 1 ]]; then
+    [[ -x "$ANDROID_HOME/emulator/emulator" ]] || missing+=("emulator")
+    [[ -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64" ]] || missing+=("system-images;android-34;google_apis;x86_64")
+  fi
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    return
+  fi
+  install_cmdline_tools "$ANDROID_HOME"
+  echo "Installing Android SDK packages: ${missing[*]}"
+  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+  "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+}
+
+ensure_sdk() {
+  if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/platform-tools/adb" ]]; then
+    :
+  elif [[ -n "${ANDROID_SDK_ROOT:-}" && -x "$ANDROID_SDK_ROOT/platform-tools/adb" ]]; then
+    export ANDROID_HOME="$ANDROID_SDK_ROOT"
+  elif [[ -x "$HOME/android-sdk/platform-tools/adb" ]]; then
+    export ANDROID_HOME="$HOME/android-sdk"
+    export ANDROID_SDK_ROOT="$HOME/android-sdk"
+  else
+    echo "Android SDK not found. Installing cmdline-tools into $HOME/android-sdk"
+    export ANDROID_HOME="$HOME/android-sdk"
+    export ANDROID_SDK_ROOT="$HOME/android-sdk"
+    install_cmdline_tools "$ANDROID_HOME"
+  fi
+  ensure_build_packages
+}
+
+ensure_path() {
+  export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$HOME/.maestro/bin:$PATH"
+}
+
+# API 34 virtio Wi-Fi can boot with no carrier. The guest then has no route to
+# 10.0.2.2, so Metro and the mock are unreachable until AndroidWifi is joined.
+ensure_host_route() {
+  adb root >/dev/null 2>&1 || true
+  adb wait-for-device >/dev/null 2>&1 || true
+  adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+  local i
+  for i in $(seq 1 20); do
+    if adb shell ping -c 1 -W 2 10.0.2.2 >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Emulator has no route to the host at 10.0.2.2. Metro and the mock will be unreachable." >&2
+  return 1
+}
+
+emulator_state() {
+  adb devices 2>/dev/null | awk 'NR>1 && $1 ~ /^emulator-/ { print $2; exit }'
+}
+
+# $1 = max attempts, 2 seconds apart. Returns 0 when sys.boot_completed=1.
+wait_for_boot() {
+  local max_tries="$1"
+  local i state boot
+  for i in $(seq 1 "$max_tries"); do
+    state="$(emulator_state || true)"
+    if [[ "$state" == "device" ]]; then
+      boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+      if [[ "$boot" == "1" ]]; then
+        adb shell input keyevent 82 >/dev/null 2>&1 || true
+        adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+        adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+        adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+        ensure_host_route || return 1
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+stop_emulator() {
+  adb emu kill >/dev/null 2>&1 || true
+  local i
+  for i in $(seq 1 15); do
+    if ! pgrep -f "qemu-system.*-avd ${AVD_NAME}" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  pkill -f "qemu-system.*-avd ${AVD_NAME}" >/dev/null 2>&1 || true
+  sleep 1
+  pkill -9 -f "qemu-system.*-avd ${AVD_NAME}" >/dev/null 2>&1 || true
+}
+
+launch_qemu() {
+  local accel="$1"
+  echo "Booting headless emulator $AVD_NAME (accel=$accel)"
+  # Audio stays on so the voice screen can open a microphone.
+  nohup "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" \
+    -no-window -no-snapshot -no-boot-anim -no-metrics \
+    -gpu swiftshader_indirect -accel "$accel" \
+    -memory 1536 -cores 2 \
+    >"$ARTIFACTS/emulator.log" 2>&1 &
+  STARTED_EMULATOR=1
+}
+
+# Hardware accel is hung when adb never leaves offline. A working KVM guest
+# shows up as "device" well before sys.boot_completed.
+accel_guest_visible() {
+  local i
+  for i in $(seq 1 20); do
+    if [[ "$(emulator_state || true)" == "device" ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+ensure_avd() {
+  if [[ ! -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64" ]]; then
+    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+      "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64"
+  fi
+  if ! "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd | grep -q "Name: $AVD_NAME"; then
+    echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+      --name "$AVD_NAME" \
+      --package "system-images;android-34;google_apis;x86_64" \
+      --device "pixel_6" \
+      --force
+  fi
+  local ini="$HOME/.android/avd/${AVD_NAME}.avd/config.ini"
+  if [[ -f "$ini" ]]; then
+    grep -q '^hw.audioInput=' "$ini" || echo 'hw.audioInput=yes' >> "$ini"
+    grep -q '^hw.ramSize=' "$ini" || echo 'hw.ramSize=1536' >> "$ini"
+    grep -q '^hw.keyboard=' "$ini" || echo 'hw.keyboard=yes' >> "$ini"
+  fi
+}
+
+boot_emulator() {
+  if emulator_connected; then
+    echo "Using the emulator that is already running"
+    if ! wait_for_boot 600; then
+      echo "Emulator did not finish booting. See $ARTIFACTS/emulator.log" >&2
+      exit 1
+    fi
+    return
+  fi
+  if [[ "$ASSUME_EMULATOR" == 1 ]]; then
+    echo "Waiting for the emulator started by CI"
+    if ! wait_for_boot 180; then
+      echo "Emulator did not finish booting. See $ARTIFACTS/emulator.log" >&2
+      exit 1
+    fi
+    return
+  fi
+  ensure_avd
+  if kvm_ok; then
+    launch_qemu on
+    if accel_guest_visible && wait_for_boot 150; then
+      return
+    fi
+    if [[ "$(emulator_state || true)" == "device" ]]; then
+      echo "Emulator guest started but did not finish booting. See $ARTIFACTS/emulator.log" >&2
+      exit 1
+    fi
+    cat >&2 <<'EOF'
+Hardware acceleration did not start the Android guest.
+/dev/kvm is present, but adb stayed offline, so this machine cannot run the
+emulator with -accel on. Falling back to software emulation (-accel off).
+First boot can take several minutes. The opt-in GitHub Actions workflow
+.github/workflows/android-e2e.yml uses a KVM runner and does not run on normal CI.
+EOF
+    stop_emulator
+    STARTED_EMULATOR=0
+  else
+    cat >&2 <<'EOF'
+This machine has no usable KVM (/dev/kvm is missing or not readable and writable).
+Falling back to software emulation (-accel off). First boot can take several minutes.
+The opt-in GitHub Actions workflow .github/workflows/android-e2e.yml uses a KVM
+runner and does not run on normal CI.
+EOF
+  fi
+  launch_qemu off
+  if ! wait_for_boot 600; then
+    echo "Emulator did not finish booting. See $ARTIFACTS/emulator.log" >&2
+    exit 1
+  fi
+}
+
+wait_http() {
+  local url="$1"
+  local i
+  for i in $(seq 1 60); do
+    if curl -sf "$url" >/dev/null 2>&1; then
+      return
+    fi
+    sleep 1
+  done
+  echo "Timed out waiting for $url" >&2
+  return 1
+}
+
+start_mock() {
+  node "$ROOT/e2e/android/mock-api.mjs" --self-test
+  if curl -sf http://127.0.0.1:3000/health >/dev/null 2>&1; then
+    echo "Port 3000 is already in use. Stop that process before android-e2e." >&2
+    exit 1
+  fi
+  node "$ROOT/e2e/android/mock-api.mjs" >"$ARTIFACTS/mock-api.log" 2>&1 &
+  MOCK_PID=$!
+  wait_http http://127.0.0.1:3000/health
+}
+
+build_apk() {
+  local apk="$ROOT/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+  if [[ "$SKIP_BUILD" == 1 && -f "$apk" ]]; then
+    echo "Reusing $apk"
+    return
+  fi
+  if [[ ! -d "$ROOT/node_modules" ]]; then
+    npm ci --prefix "$ROOT"
+  fi
+  cd "$ROOT/apps/mobile"
+  if [[ ! -d android ]]; then
+    npx expo prebuild --platform android --no-install
+    node "$ROOT/scripts/post-prebuild-guard.js"
+  fi
+  local props="$ROOT/apps/mobile/android/gradle.properties"
+  # expo prebuild sometimes omits the trailing newline; appending would glue properties together.
+  if [[ -n "$(tail -c1 "$props" || true)" ]]; then
+    echo >>"$props"
+  fi
+  local heap="1536m"
+  local meta="512m"
+  if [[ "$ASSUME_EMULATOR" == 1 ]]; then
+    # The CI emulator is already resident. Keep Gradle under the runner's RAM.
+    heap="1024m"
+    meta="384m"
+  fi
+  if grep -q '^org.gradle.jvmargs=' "$props"; then
+    sed -i "s|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx${heap} -XX:MaxMetaspaceSize=${meta} -Dfile.encoding=UTF-8|" "$props"
+  else
+    echo "org.gradle.jvmargs=-Xmx${heap} -XX:MaxMetaspaceSize=${meta} -Dfile.encoding=UTF-8" >>"$props"
+  fi
+  grep -q '^org.gradle.workers.max=' "$props" || echo 'org.gradle.workers.max=2' >>"$props"
+  grep -q '^org.gradle.parallel=' "$props" || echo 'org.gradle.parallel=false' >>"$props"
+  if grep -q '^reactNativeArchitectures=' "$props"; then
+    sed -i 's|^reactNativeArchitectures=.*|reactNativeArchitectures=x86_64|' "$props"
+  else
+    echo 'reactNativeArchitectures=x86_64' >>"$props"
+  fi
+  # Generated debug manifest only. The committed app keeps the emulator HTTP URL it already had.
+  local manifest="$ROOT/apps/mobile/android/app/src/main/AndroidManifest.xml"
+  if [[ -f "$manifest" ]] && ! grep -q 'usesCleartextTraffic' "$manifest"; then
+    sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$manifest"
+  fi
+  cd "$ROOT/apps/mobile/android"
+  ./gradlew assembleDebug --no-daemon
+  ./gradlew --stop >/dev/null 2>&1 || true
+}
+
+install_and_metro() {
+  local apk="$ROOT/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+  adb install -r "$apk"
+  adb reverse tcp:8081 tcp:8081 || true
+  adb shell pm grant com.quotesnap.app android.permission.RECORD_AUDIO || true
+  cd "$ROOT/apps/mobile"
+  npx expo start --port 8081 --non-interactive >"$ARTIFACTS/metro.log" 2>&1 &
+  METRO_PID=$!
+  wait_http http://127.0.0.1:8081/status
+  adb shell am force-stop com.quotesnap.app >/dev/null 2>&1 || true
+  adb shell am start -n com.quotesnap.app/.MainActivity
+}
+
+ensure_maestro() {
+  if command -v maestro >/dev/null 2>&1; then
+    return
+  fi
+  curl -Ls "https://get.maestro.mobile.dev" | bash
+  export PATH="$PATH:$HOME/.maestro/bin"
+}
+
+run_maestro() {
+  ensure_maestro
+  local out="$ARTIFACTS/maestro"
+  mkdir -p "$out"
+  # Software emulation can take well over the default ~20s to install the driver.
+  export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}"
+  set +e
+  maestro test --test-output-dir "$out" \
+    "$ROOT/e2e/android/flows/01-signup.yaml" \
+    "$ROOT/e2e/android/flows/02-voice-quote.yaml" \
+    "$ROOT/e2e/android/flows/03-login.yaml"
+  local code=$?
+  set -e
+  adb logcat -d -t 500 >"$ARTIFACTS/logcat.txt" || true
+  find "$out" -name '*.png' -exec cp -f {} "$ARTIFACTS/" \;
+  if [[ "$code" != 0 ]]; then
+    echo "Maestro failed. Screenshots and logcat are in $ARTIFACTS" >&2
+    exit "$code"
+  fi
+  echo "Screenshots: $ARTIFACTS"
+}
+
+ensure_sdk
+ensure_path
+start_mock
+build_apk
+boot_emulator
+install_and_metro
+run_maestro

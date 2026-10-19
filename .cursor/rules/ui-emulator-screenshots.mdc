@@ -1,0 +1,6 @@
+---
+description: UI-touching mobile PRs must attach Android emulator screenshots
+alwaysApply: true
+---
+
+Pull requests that change the Vela mobile UI, layout, navigation, or on-screen copy must attach Android emulator screenshots from `npm run android:e2e` (docs/ANDROID-E2E.md). Put the images in the PR body. Unit tests are not a substitute. The workflow `.github/workflows/android-e2e.yml` is optional (`workflow_dispatch` or the `android-e2e` label) and must not be required for normal CI.

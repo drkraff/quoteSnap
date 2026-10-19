@@ -1,0 +1,23 @@
+appId: com.quotesnap.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: login-identifier
+    timeout: 90000
+- tapOn:
+    id: login-identifier
+- inputText: "e2e-contractor@example.com"
+- tapOn:
+    id: login-password
+- inputText: "e2e-password"
+- hideKeyboard
+- takeScreenshot: 16-login-again
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: quote-row
+    timeout: 30000
+- takeScreenshot: 17-logged-in-quote

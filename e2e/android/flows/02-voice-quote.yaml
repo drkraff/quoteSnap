@@ -1,0 +1,107 @@
+appId: com.quotesnap.app
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: quotes-record
+    timeout: 90000
+- tapOn:
+    id: quotes-record
+- extendedWaitUntil:
+    visible:
+      id: voice-mic
+    timeout: 20000
+- takeScreenshot: 07-voice-idle
+- tapOn:
+    id: voice-mic
+- extendedWaitUntil:
+    visible: "Tap to stop"
+    timeout: 20000
+- takeScreenshot: 08-voice-recording
+- extendedWaitUntil:
+    visible: "00:02"
+    timeout: 10000
+- tapOn:
+    id: voice-mic
+- extendedWaitUntil:
+    visible:
+      id: building-quote
+    timeout: 20000
+- takeScreenshot: 09-building-quote
+- tapOn: "Quotes"
+- extendedWaitUntil:
+    visible: "Draft"
+    timeout: 45000
+- takeScreenshot: 10-quote-ready
+- tapOn:
+    id: quote-row
+- extendedWaitUntil:
+    visible: "Kitchen faucet"
+    timeout: 20000
+- takeScreenshot: 11-lines
+- scrollUntilVisible:
+    element:
+      id: line-qty
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: line-qty
+- tapOn:
+    id: line-qty-input
+- eraseText
+- inputText: "3"
+- pressKey: Enter
+- hideKeyboard
+- takeScreenshot: 12-quantity
+- scrollUntilVisible:
+    element:
+      id: draft-room-name
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: draft-room-name
+- inputText: "Kitchen"
+- hideKeyboard
+- tapOn:
+    id: draft-add-room
+- scrollUntilVisible:
+    element:
+      id: line-move-room
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: line-move-room
+- tapOn:
+    id: "room-choice-Kitchen"
+- extendedWaitUntil:
+    visible: "Move to: Kitchen"
+    timeout: 15000
+- takeScreenshot: 13-room
+- scrollUntilVisible:
+    element:
+      id: sync-status
+    direction: UP
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Synced"
+    timeout: 30000
+- takeScreenshot: 14-synced
+- tapOn:
+    id: draft-share
+- extendedWaitUntil:
+    visible: "Vela-quote\\.(pdf|html)|Bluetooth|Nearby|Quick Share|Messages|Print|Drive|Gmail|Sharing"
+    timeout: 40000
+- takeScreenshot: 15-share
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: header-logout
+    timeout: 15000
+- tapOn:
+    id: header-logout
+- extendedWaitUntil:
+    visible:
+      id: login-identifier
+    timeout: 20000
+- takeScreenshot: 16-logged-out

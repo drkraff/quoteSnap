@@ -108,6 +108,7 @@ export function QuoteRow({
       overshootRight={false}
     >
       <Pressable
+        testID="quote-row"
         style={({ pressed }) => [
           styles.row,
           isAiProcessing && styles.rowProcessing,

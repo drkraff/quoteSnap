@@ -1478,6 +1478,7 @@ function DraftScreen(): JSX.Element {
               {rooms.length > 0 ? (
                 <View style={styles.roomAssign}>
                   <Pressable
+                    testID="line-move-room"
                     onPress={() =>
                       setRoomPickerIndex(roomPickerIndex === index ? null : index)
                     }
@@ -1502,6 +1503,7 @@ function DraftScreen(): JSX.Element {
                       {rooms.map((room) => (
                         <Pressable
                           key={room.id}
+                          testID={`room-choice-${room.name}`}
                           onPress={() => { void handleAssignRoom(index, room.id); }}
                           accessibilityRole="button"
                           accessibilityLabel={room.name}
@@ -1651,6 +1653,7 @@ function DraftScreen(): JSX.Element {
             />
             <View style={styles.addRoomRow}>
               <TextInput
+                testID="draft-room-name"
                 style={styles.addRoomInput}
                 value={newRoomName}
                 onChangeText={setNewRoomName}
@@ -1662,6 +1665,7 @@ function DraftScreen(): JSX.Element {
                 accessibilityLabel={ADD_ROOM_PLACEHOLDER}
               />
               <Pressable
+                testID="draft-add-room"
                 style={styles.addRoomButton}
                 onPress={() => { void handleAddRoom(); }}
                 accessibilityRole="button"
@@ -1744,6 +1748,7 @@ function DraftScreen(): JSX.Element {
           <Text style={styles.totalAmount}>{totalDisplay}</Text>
         </View>
         <Pressable
+          testID="draft-share"
           style={[styles.shareButton, sharing && styles.shareButtonBusy]}
           onPress={() => { void handleSharePress(); }}
           accessibilityRole="button"

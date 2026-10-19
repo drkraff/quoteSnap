@@ -1,0 +1,70 @@
+appId: com.quotesnap.app
+---
+- launchApp:
+    clearState: true
+    permissions:
+      microphone: allow
+- extendedWaitUntil:
+    visible:
+      id: login-identifier
+    timeout: 240000
+- takeScreenshot: 01-login
+- tapOn:
+    id: login-register-link
+- extendedWaitUntil:
+    visible:
+      id: register-display-name
+    timeout: 20000
+- tapOn:
+    id: register-display-name
+- inputText: "E2E Contractor"
+- tapOn:
+    id: register-identifier
+- inputText: "e2e-contractor@example.com"
+- tapOn:
+    id: register-password
+- inputText: "e2e-password"
+- hideKeyboard
+- takeScreenshot: 02-register
+- tapOn:
+    id: register-submit
+- extendedWaitUntil:
+    visible:
+      id: locale-continue
+    timeout: 30000
+- takeScreenshot: 03-locale
+- tapOn:
+    id: locale-country-US
+- tapOn:
+    id: locale-continue
+- extendedWaitUntil:
+    visible:
+      id: trade-hourly
+    timeout: 20000
+- tapOn:
+    id: trade-option-plumbing
+- tapOn:
+    id: trade-hourly
+- eraseText
+- inputText: "75"
+- hideKeyboard
+- takeScreenshot: 04-trade
+- scrollUntilVisible:
+    element:
+      id: trade-start-quoting
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: trade-start-quoting
+- extendedWaitUntil:
+    visible:
+      id: onboarding-start-quoting
+    timeout: 30000
+- takeScreenshot: 05-ready
+- tapOn:
+    id: onboarding-start-quoting
+- extendedWaitUntil:
+    visible:
+      id: quotes-record
+    timeout: 30000
+- takeScreenshot: 06-quotes

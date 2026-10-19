@@ -377,6 +377,7 @@ export default function VoiceRecordScreen(): JSX.Element {
     <SafeAreaView style={[styles.container, { paddingTop: insets.top }]}>
       {/* Close button */}
       <Pressable
+        testID="voice-close"
         style={styles.closeButton}
         onPress={() => router.back()}
         accessibilityLabel="Close recording screen"
@@ -415,6 +416,7 @@ export default function VoiceRecordScreen(): JSX.Element {
 
         {/* Mic / Stop button */}
         <Pressable
+          testID="voice-mic"
           style={[
             styles.micButton,
             isRecording && styles.micButtonRecording,

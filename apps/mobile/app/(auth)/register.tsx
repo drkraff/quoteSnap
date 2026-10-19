@@ -58,6 +58,7 @@ export default function Register(): JSX.Element {
       <Text style={styles.subtitle}>Create your account</Text>
 
       <TextInput
+        testID="register-display-name"
         style={styles.input}
         placeholder="Display name (optional)"
         value={displayName}
@@ -67,6 +68,7 @@ export default function Register(): JSX.Element {
       />
 
       <TextInput
+        testID="register-identifier"
         style={styles.input}
         placeholder="Email or phone number"
         value={identifier}
@@ -79,6 +81,7 @@ export default function Register(): JSX.Element {
       />
 
       <TextInput
+        testID="register-password"
         style={styles.input}
         placeholder="Password (min 8 characters)"
         value={password}
@@ -90,6 +93,7 @@ export default function Register(): JSX.Element {
       {error !== null ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable
+        testID="register-submit"
         style={({ pressed }) => [styles.button, (loading || pressed) && styles.buttonPressed]}
         onPress={handleRegister}
         disabled={loading}
@@ -99,7 +103,7 @@ export default function Register(): JSX.Element {
         <Text style={styles.buttonText}>{loading ? 'Creating account...' : 'Create Account'}</Text>
       </Pressable>
 
-      <Link href="/(auth)/login" style={styles.link}>
+      <Link href="/(auth)/login" style={styles.link} testID="register-login-link">
         Already have an account? Log In
       </Link>
     </SafeAreaView>

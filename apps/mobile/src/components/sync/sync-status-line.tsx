@@ -29,6 +29,7 @@ export function SyncStatusLine({ onRetry }: SyncStatusLineProps): JSX.Element {
   if (!view.tappable) {
     return (
       <Text
+        testID="sync-status"
         style={[styles.line, styles.message]}
         accessibilityRole="text"
         accessibilityLabel={view.message}
@@ -40,6 +41,7 @@ export function SyncStatusLine({ onRetry }: SyncStatusLineProps): JSX.Element {
 
   return (
     <Pressable
+      testID="sync-status"
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
       onPress={onRetry}
       accessibilityRole="button"
