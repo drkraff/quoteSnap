@@ -4,10 +4,25 @@ appId: com.quotesnap.app
     clearState: true
     permissions:
       microphone: allow
+# Pixel Launcher ANR covers the login fields. Closing that app leaves Vela up.
+- repeat:
+    times: 6
+    while:
+      notVisible:
+        id: login-identifier
+    commands:
+      - tapOn:
+          text: "Close app"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: login-identifier
+          timeout: 20000
+          optional: true
 - extendedWaitUntil:
     visible:
       id: login-identifier
-    timeout: 240000
+    timeout: 120000
 - takeScreenshot: 01-login
 - tapOn:
     id: login-register-link

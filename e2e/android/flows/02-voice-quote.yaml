@@ -2,6 +2,20 @@ appId: com.quotesnap.app
 ---
 - launchApp:
     clearState: false
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: quotes-record
+    commands:
+      - tapOn:
+          text: "Close app"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: quotes-record
+          timeout: 15000
+          optional: true
 - extendedWaitUntil:
     visible:
       id: quotes-record

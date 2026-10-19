@@ -350,7 +350,14 @@ build_apk() {
   ./gradlew --stop >/dev/null 2>&1 || true
 }
 
+# Pixel Launcher can ANR on the CI emulator and cover the login screen.
+# The setting stops new dialogs. A dialog already up is dismissed in the flows.
+quiet_system_dialogs() {
+  adb shell settings put global hide_error_dialogs 1 || true
+}
+
 install_and_metro() {
+  quiet_system_dialogs
   local apk="$ROOT/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
   adb install -r "$apk"
   adb reverse tcp:8081 tcp:8081 || true
@@ -373,6 +380,7 @@ ensure_maestro() {
 
 run_maestro() {
   ensure_maestro
+  quiet_system_dialogs
   local out="$ARTIFACTS/maestro"
   mkdir -p "$out"
   # Software emulation can take well over the default ~20s to install the driver.
