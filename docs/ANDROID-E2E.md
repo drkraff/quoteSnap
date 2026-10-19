@@ -56,6 +56,6 @@ Screenshots are named `01-login` through `17-logged-in-quote`.
 
 ## GitHub Actions
 
-[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It uses `reactivecircus/android-emulator-runner` and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact.
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner`, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. A truncated emulator zip is retried once.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

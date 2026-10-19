@@ -89,7 +89,16 @@ ensure_build_packages() {
   install_cmdline_tools "$ANDROID_HOME"
   echo "Installing Android SDK packages: ${missing[*]}"
   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-  "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+  local attempt
+  for attempt in 1 2 3; do
+    if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"; then
+      return 0
+    fi
+    echo "sdkmanager failed (attempt ${attempt}). Clearing a partial download and retrying." >&2
+    rm -rf "$ANDROID_HOME/.temp" || true
+    sleep 5
+  done
+  return 1
 }
 
 ensure_sdk() {
