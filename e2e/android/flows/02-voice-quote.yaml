@@ -56,30 +56,12 @@ appId: com.quotesnap.app
     visible: ".*Kitchen faucet.*"
     timeout: 10000
 - takeScreenshot: 11-lines
-- tapOn:
-    id: line-qty
-- tapOn:
-    id: line-qty-input
-- eraseText
-- inputText: "3"
-- pressKey: Enter
-- hideKeyboard
-- takeScreenshot: 12-quantity
-- scrollUntilVisible:
-    element:
-      id: draft-room-name
-    direction: UP
-    timeout: 20000
-    visibilityPercentage: 100
-    centerElement: true
-- swipe:
-    start: "50%, 40%"
-    end: "50%, 28%"
-    duration: 400
+# The room field sits in the header, on this same screen. Enter submits it.
+# hideKeyboard sends Back once the keyboard is gone and pops the draft.
 - tapOn:
     id: draft-room-name
 - inputText: "Kitchen"
-- hideKeyboard
+- pressKey: Enter
 - tapOn:
     id: draft-add-room
 - scrollUntilVisible:
@@ -101,6 +83,27 @@ appId: com.quotesnap.app
     visible: "Move to: Kitchen"
     timeout: 15000
 - takeScreenshot: 13-room
+- scrollUntilVisible:
+    element:
+      id: line-qty
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 28%"
+    duration: 400
+- tapOn:
+    id: line-qty
+- tapOn:
+    id: line-qty-input
+- eraseText
+- inputText: "3"
+- pressKey: Enter
+# Blur commits the quantity. hideKeyboard would press Back and leave the draft.
+- tapOn: "Line total"
+- takeScreenshot: 12-quantity
 - scrollUntilVisible:
     element:
       id: sync-status
