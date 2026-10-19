@@ -65,6 +65,7 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600
@@ -91,6 +92,7 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600

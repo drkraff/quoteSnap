@@ -57,6 +57,6 @@ Screenshots are named `01-login` through `17-logged-in-quote`.
 
 ## GitHub Actions
 
-[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner`, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. A truncated emulator zip is retried once. A Maestro failure is not retried.
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner` with a Pixel 6 profile, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. The action's default AVD is 320×640, and on that screen the draft total footer covers the spoken line. A truncated emulator zip is retried once. A Maestro failure is not retried.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

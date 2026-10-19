@@ -38,15 +38,24 @@ appId: com.quotesnap.app
 - takeScreenshot: 10-quote-ready
 - tapOn:
     id: quote-row
-- extendedWaitUntil:
-    visible: "Kitchen faucet"
-    timeout: 20000
-- takeScreenshot: 11-lines
+# The header (client sentence, customer, exclusions, add room) fills the first
+# screen. The spoken line is the next row. Center it, then nudge it above the
+# sticky total footer so the quantity control can be tapped.
 - scrollUntilVisible:
     element:
       id: line-qty
     direction: DOWN
-    timeout: 20000
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 28%"
+    duration: 400
+- extendedWaitUntil:
+    visible: ".*Kitchen faucet.*"
+    timeout: 10000
+- takeScreenshot: 11-lines
 - tapOn:
     id: line-qty
 - tapOn:
@@ -61,6 +70,12 @@ appId: com.quotesnap.app
       id: draft-room-name
     direction: UP
     timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 28%"
+    duration: 400
 - tapOn:
     id: draft-room-name
 - inputText: "Kitchen"
@@ -72,6 +87,12 @@ appId: com.quotesnap.app
       id: line-move-room
     direction: DOWN
     timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 28%"
+    duration: 400
 - tapOn:
     id: line-move-room
 - tapOn:
