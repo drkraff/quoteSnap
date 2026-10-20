@@ -44,47 +44,12 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 20000
 - takeScreenshot: 09-building-quote
-- tapOn: "Quotes"
-# The row text is "Draft · $255.00". An exact "Draft" does not match.
-# The stub already returns quantity 3, so the total is 3 × $85.00.
+# Stay on this draft. The Quotes list poller writes the stub line and Kitchen
+# room; the editor must apply rooms_json live without a relaunch.
 - extendedWaitUntil:
-    visible: ".*Draft.*"
+    notVisible:
+      id: building-quote
     timeout: 45000
-- extendedWaitUntil:
-    visible: ".*\\$255\\.00"
-    timeout: 15000
-- takeScreenshot: 10-quote-ready
-# "Building your quote" mounts the draft before the stub rooms arrive, and
-# that screen keeps the empty room list. Relaunch so the saved Kitchen room
-# is what the draft renders.
-- launchApp:
-    clearState: false
-- repeat:
-    times: 4
-    while:
-      notVisible:
-        id: quotes-record
-    commands:
-      - tapOn:
-          text: "Close app"
-          optional: true
-      - extendedWaitUntil:
-          visible:
-            id: quotes-record
-          timeout: 15000
-          optional: true
-- extendedWaitUntil:
-    visible:
-      id: quotes-record
-    timeout: 90000
-- extendedWaitUntil:
-    visible: ".*Draft.*"
-    timeout: 45000
-- extendedWaitUntil:
-    visible: ".*\\$255\\.00"
-    timeout: 15000
-- tapOn:
-    id: quote-row
 # The header fills the first screen. The spoken line is the next row.
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
@@ -98,6 +63,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
     timeout: 10000
+- takeScreenshot: 10-quote-ready
 - takeScreenshot: 11-lines
 # The stub already places the line in Kitchen. Typing a room name opens the
 # keyboard and hides the room picker.
