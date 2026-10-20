@@ -8,6 +8,7 @@ const SKELETON_WIDTHS = [280, 220, 168] as const;
 export function BuildingQuoteState(): JSX.Element {
   return (
     <View
+      testID="building-quote"
       style={styles.screen}
       accessibilityRole="progressbar"
       accessibilityLabel={BUILDING_QUOTE_TITLE}

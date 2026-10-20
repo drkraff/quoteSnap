@@ -33,6 +33,7 @@ export default function ReadyScreen(): JSX.Element {
           : `Your ${tradeName} catalog has ${itemCount} items. Start quoting or customize it in My Catalog.`}
       </Text>
       <TouchableOpacity
+        testID="onboarding-start-quoting"
         style={styles.cta}
         onPress={handleStartQuoting}
         accessibilityRole="button"

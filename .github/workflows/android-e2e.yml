@@ -1,0 +1,116 @@
+# Opt-in Android emulator proof. Not part of ci.yml and not a required check.
+# Run it from the Actions tab, or add the android-e2e label to a pull request.
+name: Android emulator
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: android-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  emulator:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'android-e2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      # D8 runs out of heap if Gradle shares the runner with a 2GB emulator.
+      - name: Build debug APK
+        run: npm run android:e2e -- --build-only
+
+      # ubuntu-latest has /dev/kvm, but the runner user cannot open it until this
+      # udev rule runs. Without it the emulator action turns acceleration off.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Boot emulator and run flows
+        id: emulator
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 2048
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
+          script: npm run android:e2e -- --assume-emulator --skip-build
+
+      # sdkmanager sometimes unpacks a truncated emulator zip ("unknown archive").
+      # Retry that once. A Maestro failure already spent the boot, so do not boot again.
+      - name: Check whether Maestro started
+        id: maestro
+        if: steps.emulator.outcome == 'failure'
+        run: |
+          if [[ -f artifacts/android-e2e/maestro-started ]]; then
+            echo "started=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "started=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Retry emulator after a bad SDK download
+        id: retry
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 2048
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
+          script: npm run android:e2e -- --assume-emulator --skip-build
+
+      - name: Fail the job when Maestro failed
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started == 'true'
+        run: exit 1
+
+      - name: Fail the job when the emulator retry failed
+        if: steps.retry.outcome == 'failure'
+        run: exit 1
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e-screenshots
+          path: artifacts/android-e2e/**
+          if-no-files-found: warn

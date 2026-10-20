@@ -1,0 +1,62 @@
+# Android emulator proof
+
+Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the stub total and Kitchen room, syncs, and opens the PDF share sheet. Each step saves a screenshot.
+
+Ordinary CI (`.github/workflows/ci.yml`) does not run this. UI-touching pull requests still attach the screenshots.
+
+## Run
+
+From the repo root, after `npm ci`:
+
+```bash
+npm run android:e2e
+```
+
+That is `bash scripts/android-e2e`. Requirements:
+
+- Node 22
+- JDK 17 or 21
+- Android SDK with platform 35, build-tools 35, emulator, and a Google APIs x86_64 system image (API 34). If `ANDROID_HOME` is unset and `~/android-sdk` is missing, the script installs them.
+- `/dev/kvm`, when the emulator can actually run a guest with it. If the device is missing, or if it opens but the guest never appears in `adb`, the script says so and boots with software emulation (`-accel off`). That path is slow. The Actions workflow below is the fast path and does not run on normal CI.
+- Maestro CLI. The script installs it into `~/.maestro` when it is not on `PATH`.
+
+The script:
+
+1. Checks the voice stub with `e2e/android/fixtures/sample-quote.wav` (no paid API).
+2. Boots a headless AVD named `vela-e2e` (skipped when an emulator is already connected, or when you pass `--assume-emulator`). It tries hardware acceleration first. If `adb` stays offline, it prints that and retries with `-accel off`. After boot it joins the emulator `AndroidWifi` network so the guest can reach the host at `10.0.2.2`.
+3. Builds `apps/mobile` with `expo prebuild` and `assembleDebug` (x86_64 only), then installs it. The script sets `usesCleartextTraffic` on the generated debug manifest so the emulator can call `http://10.0.2.2:3000`. That flag is not committed; `android/` stays gitignored.
+4. Starts Metro and the stub API on port 3000. The debug app's default API URL is `http://10.0.2.2:3000`.
+5. Runs the Maestro flows and copies PNGs to `artifacts/android-e2e/`.
+
+Useful flags:
+
+```bash
+npm run android:e2e -- --build-only        # prebuild and assembleDebug, then stop
+npm run android:e2e -- --assume-emulator   # CI already booted the emulator
+npm run android:e2e -- --skip-build        # reinstall the existing debug APK
+node e2e/android/mock-api.mjs --self-test  # stub only, no emulator
+```
+
+## What the stub does
+
+`e2e/android/mock-api.mjs` speaks the slice of the API this flow calls: register, login, refresh, logout, onboarding profile, catalog list and create (the hourly rate becomes a Labor item), quote read/write, and voice upload/status/draft.
+
+`POST /voice/upload` stores the audio bytes and returns a job. `GET /voice/status/:jobId` is immediately `complete`. `GET /voice/draft/:quoteId` returns one spoken line, **Kitchen faucet**, already at quantity 3 ($85.00 each, **$255.00** total) in the **Kitchen** room. The flow does not type a quantity or a room name. Stopping the recording opens the draft while that result is still in flight, and that screen keeps the empty room list, so the flow relaunches the app before it opens the finished draft. Nothing in this path calls OpenAI or Cloudflare R2.
+
+The sample wav is a short tone, not a spoken quote. The emulator recording can be silence. The stub ignores the audio contents either way.
+
+## Maestro flows
+
+| Flow | What it checks |
+| --- | --- |
+| `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list |
+| `e2e/android/flows/02-voice-quote.yaml` | Record, relaunch, then wait until the stub line shows **$255.00** and **Move to: Kitchen**, wait for **Synced**, open the share sheet |
+| `e2e/android/flows/03-login.yaml` | Cold login as the same contractor and the synced quote is back |
+
+Screenshots are named `01-login` through `17-logged-in-quote`.
+
+## GitHub Actions
+
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner` with a Pixel 6 profile, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. The action's default AVD is 320×640, and on that screen the draft total footer covers the spoken line. A truncated emulator zip is retried once. A Maestro failure is not retried.
+
+Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

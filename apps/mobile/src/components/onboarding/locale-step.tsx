@@ -50,6 +50,7 @@ export function LocaleStep({
           return (
             <Pressable
               key={code}
+              testID={`locale-country-${code}`}
               style={[styles.chip, selected && styles.chipSelected]}
               onPress={() => onChangeCountry(code)}
               accessibilityRole="button"
@@ -71,6 +72,7 @@ export function LocaleStep({
 
       <Text style={styles.label}>{taxLabel} %</Text>
       <TextInput
+        testID="locale-tax"
         style={styles.input}
         value={vatText}
         onChangeText={onChangeVat}
@@ -80,6 +82,7 @@ export function LocaleStep({
       />
 
       <Pressable
+        testID="locale-continue"
         style={[styles.continue, continueDisabled && styles.continueDisabled]}
         onPress={onContinue}
         disabled={continueDisabled}

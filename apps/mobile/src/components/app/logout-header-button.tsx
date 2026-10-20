@@ -10,6 +10,7 @@ export function LogoutHeaderButton(): JSX.Element {
 
   return (
     <Pressable
+      testID="header-logout"
       onPress={() => {
         void logout();
       }}

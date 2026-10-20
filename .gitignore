@@ -14,9 +14,12 @@ build/
 .expo/
 *.tsbuildinfo
 
-# Android / iOS (managed by EAS Build, not checked in)
-android/
-ios/
+# Android / iOS native projects (expo prebuild / EAS, not checked in).
+# Anchored so e2e/android Maestro fixtures are not ignored.
+/android/
+/ios/
+apps/mobile/android/
+apps/mobile/ios/
 
 # EAS local signing files (use EAS-managed credentials; never commit these)
 credentials.json
@@ -37,6 +40,7 @@ npm-debug.log*
 
 # Scratch / tooling output
 repomix-output.xml
+artifacts/
 
 # Claude Code per-user settings
 .claude/settings.local.json

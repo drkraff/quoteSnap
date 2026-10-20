@@ -162,6 +162,7 @@ export function LineItemRow({
             <Text style={styles.columnLabel}>Qty</Text>
             {editing === 'qty' ? (
               <TextInput
+                testID="line-qty-input"
                 style={styles.valueInput}
                 value={draft}
                 onChangeText={setDraft}
@@ -174,6 +175,7 @@ export function LineItemRow({
               />
             ) : (
               <Pressable
+                testID="line-qty"
                 style={styles.valueHit}
                 onPress={() => begin('qty', String(quantity))}
                 accessibilityRole="button"

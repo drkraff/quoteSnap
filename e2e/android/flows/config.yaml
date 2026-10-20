@@ -1,0 +1,11 @@
+# Signup must run before the voice quote, and login is a cold start after that.
+flows:
+  - 01-signup
+  - 02-voice-quote
+  - 03-login
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-signup
+    - 02-voice-quote
+    - 03-login

@@ -658,6 +658,7 @@ export default function QuotesScreen(): JSX.Element {
       {!showArchived && !followUpMode ? (
         <View style={[styles.dock, { bottom: insets.bottom + TAB_BAR_HEIGHT + spacing.sm }]}>
           <Pressable
+            testID="quotes-type"
             style={[styles.pill, isCreating && styles.pillBusy]}
             onPress={() => { void handleManualQuotePress(); }}
             accessibilityRole="button"
@@ -667,6 +668,7 @@ export default function QuotesScreen(): JSX.Element {
             <Text style={styles.pillText}>Type a quote</Text>
           </Pressable>
           <Pressable
+            testID="quotes-record"
             style={styles.mic}
             onPress={() => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any

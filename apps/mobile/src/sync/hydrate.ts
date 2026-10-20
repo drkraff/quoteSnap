@@ -64,6 +64,22 @@ function parseMs(iso: string): Date {
 }
 
 /**
+ * `@readonly @date('created_at')` rejects assignment, including inside
+ * `create()`. Writing the column directly keeps the server time and lets the
+ * rest of the pull commit. Test doubles have no `_raw`, so they still use the
+ * property.
+ */
+function assignCreatedAt(record: object, iso: string): void {
+  const ms = parseMs(iso).getTime();
+  const raw = (record as { _raw?: { created_at?: number } })._raw;
+  if (raw) {
+    raw.created_at = ms;
+    return;
+  }
+  (record as { createdAt: Date }).createdAt = new Date(ms);
+}
+
+/**
  * A failed quote list must not be applied as an empty pull. That would
  * archive local rows that were only missing because the request failed.
  * Catalog can still land when the quote pulls did not.
@@ -193,7 +209,7 @@ export async function upsertCatalogItems(
         record.unitPriceCents = item.unitPriceCents;
         record.tradeCategory = mergeHydratedTradeCategory(null, item.tradeCategory);
         record.isArchived = item.isArchived;
-        record.createdAt = parseMs(item.createdAt);
+        assignCreatedAt(record, item.createdAt);
         record.updatedAt = parseMs(item.updatedAt);
       });
     }
@@ -311,7 +327,7 @@ export async function upsertQuotes(
           record.status = quote.status;
           record.customerPhone = quote.customerPhone;
           record.totalCents = quote.totalCents;
-          record.createdAt = parseMs(quote.createdAt);
+          assignCreatedAt(record, quote.createdAt);
           record.updatedAt = parseMs(quote.updatedAt);
           record.serverRevision = quote.updatedAt;
           record.sentAt = quote.sentAt ? parseMs(quote.sentAt) : null;

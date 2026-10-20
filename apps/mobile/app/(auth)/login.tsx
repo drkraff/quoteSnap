@@ -50,6 +50,7 @@ export default function Login(): JSX.Element {
       <Text style={styles.subtitle}>Log in to your account</Text>
 
       <TextInput
+        testID="login-identifier"
         style={styles.input}
         placeholder="Email or phone number"
         value={identifier}
@@ -62,6 +63,7 @@ export default function Login(): JSX.Element {
       />
 
       <TextInput
+        testID="login-password"
         style={styles.input}
         placeholder="Password"
         value={password}
@@ -73,6 +75,7 @@ export default function Login(): JSX.Element {
       {error !== null ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable
+        testID="login-submit"
         style={({ pressed }) => [styles.button, (loading || pressed) && styles.buttonPressed]}
         onPress={handleLogin}
         disabled={loading}
@@ -82,7 +85,7 @@ export default function Login(): JSX.Element {
         <Text style={styles.buttonText}>{loading ? 'Logging in...' : 'Log In'}</Text>
       </Pressable>
 
-      <Link href="/(auth)/register" style={styles.link}>
+      <Link href="/(auth)/register" style={styles.link} testID="login-register-link">
         Don&apos;t have an account? Register
       </Link>
     </SafeAreaView>

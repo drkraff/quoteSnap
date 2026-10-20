@@ -48,6 +48,7 @@ interface TradeCardProps {
 function TradeCard({ trade, isSelected, onPress }: TradeCardProps): JSX.Element {
   return (
     <Pressable
+      testID={`trade-option-${trade.id}`}
       style={[styles.card, isSelected && styles.cardSelected]}
       onPress={() => onPress(trade.id)}
       accessibilityRole="button"
@@ -207,6 +208,7 @@ export default function TradeSelectionScreen(): JSX.Element {
 
         <Text style={styles.fieldLabel}>Hourly labor rate</Text>
         <TextInput
+          testID="trade-hourly"
           style={styles.input}
           placeholder="75"
           value={hourlyText}
@@ -290,6 +292,7 @@ export default function TradeSelectionScreen(): JSX.Element {
         {error !== null ? <Text style={styles.error}>{error}</Text> : null}
 
         <TouchableOpacity
+          testID="trade-start-quoting"
           style={[styles.cta, (!canContinue || saving) && styles.ctaDisabled]}
           onPress={() => {
             void handleContinue('skip_catalog');
