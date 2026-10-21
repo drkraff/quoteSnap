@@ -1,10 +1,12 @@
 # Dependencies
 node_modules/
 
-# Environment variables
+# Environment variables. Expo also writes .env.development / .env.production.
+# Keep tracked examples.
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.*.example
 
 # Build output
 dist/
@@ -25,6 +27,10 @@ apps/mobile/ios/
 credentials.json
 *.jks
 *.keystore
+# Firebase/Google client configs. The Android copies under apps/mobile/android
+# are already ignored with that directory; these names also land at the app root.
+google-services.json
+GoogleService-Info.plist
 
 # OS
 .DS_Store
