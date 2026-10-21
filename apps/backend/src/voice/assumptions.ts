@@ -62,6 +62,42 @@ export function joinAssumptionsToClientSentence(value: unknown): string | null {
 
 const SPOKEN_EXCLUSION_RE = /\b([a-z0-9]+(?:\s+[a-z0-9]+){0,6})\s+not included\b/gi;
 
+const HEBREW_EXCLUSION_RE =
+  /לא\s+(?:כולל|כלול|נכלל|כלולה)\s+(?:את\s+)?([^\s,.]{2,}(?:\s+[^\s,.]{2,}){0,3})/g;
+
+const EXCLUSION_CUE_RE = /\bnot included\b|לא\s+כולל|לא\s+כלול|לא\s+נכלל|אינ(?:ו|ה)\s+כלול/;
+
+const GROUND_STOP = new Set([
+  "the",
+  "a",
+  "an",
+  "and",
+  "with",
+  "for",
+  "to",
+  "of",
+  "is",
+  "are",
+  "was",
+  "were",
+  "on",
+  "in",
+  "at",
+  "by",
+  "from",
+  "that",
+  "this",
+  "it",
+  "be",
+  "or",
+  "as",
+  "not",
+  "no",
+  "but",
+  "so",
+  "then",
+]);
+
 const EXCLUSION_STOP = new Set([
   "the",
   "a",
@@ -86,7 +122,27 @@ const EXCLUSION_STOP = new Set([
 ]);
 
 function looseText(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  return value.toLowerCase().replace(/[^a-z0-9\u0590-\u05FF\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function contentTokens(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((word) => word.length >= 3 && !GROUND_STOP.has(word));
+}
+
+/** Every content word was actually spoken. A translated guess does not count. */
+export function sentenceGroundedInTranscript(sentence: string, transcript: string): boolean {
+  const words = contentTokens(sentence);
+  if (words.length === 0) return false;
+  const haystack = transcript.toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+function transcriptHasExclusionCue(transcript: string): boolean {
+  return EXCLUSION_CUE_RE.test(transcript.toLowerCase());
 }
 
 /**
@@ -117,6 +173,15 @@ export function spokenExclusionPhrases(transcript: string): string[] {
     seen.add(phrase);
     phrases.push(phrase);
   }
+  HEBREW_EXCLUSION_RE.lastIndex = 0;
+  for (const match of transcript.matchAll(HEBREW_EXCLUSION_RE)) {
+    const subject = (match[1] ?? "").replace(/\s+/g, " ").trim();
+    if (subject.length === 0) continue;
+    const phrase = `לא כולל ${subject}`;
+    if (!isClientFacingSentence(phrase) || seen.has(phrase)) continue;
+    seen.add(phrase);
+    phrases.push(phrase);
+  }
   return phrases;
 }
 
@@ -128,13 +193,21 @@ export function splitVoiceCustomerCopy(
   extract: { clientSentence?: unknown; assumptions?: unknown },
   transcript: string,
 ): { clientSentence: string | null; exclusions: string | null } {
-  const clientSentence = sanitizeClientFacingSentence(extract.clientSentence);
-  const fromModel = joinAssumptionsToClientSentence(extract.assumptions);
+  const rawSentence = sanitizeClientFacingSentence(extract.clientSentence);
+  const clientSentence =
+    rawSentence && sentenceGroundedInTranscript(rawSentence, transcript) ? rawSentence : null;
   const parts: string[] = [];
-  if (fromModel) {
-    parts.push(fromModel);
+  // A replacement (החלפה) is work. Only an exclusion the contractor said
+  // ("not included" / לא כולל) can become Not included.
+  if (transcriptHasExclusionCue(transcript)) {
+    const fromModel = joinAssumptionsToClientSentence(extract.assumptions);
+    if (fromModel) {
+      for (const line of fromModel.split("\n")) {
+        if (sentenceGroundedInTranscript(line, transcript)) parts.push(line);
+      }
+    }
   }
-  const have = looseText(fromModel ?? "");
+  const have = looseText(parts.join("\n"));
   for (const phrase of spokenExclusionPhrases(transcript)) {
     if (!have.includes(looseText(phrase))) {
       parts.push(phrase);

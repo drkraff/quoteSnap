@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { AILineItem } from "../types/voice.js";
 import { attachOneVoicePrice } from "../workers/voice-price-attach.js";
 import { validateAndBuildLineItems } from "../workers/voice-validation.js";
+import { splitVoiceCustomerCopy } from "./assumptions.js";
 import {
   spokenHoursFromTranscript,
   supplementSpokenExtract,
@@ -337,5 +338,127 @@ describe("spoken labour price beats the saved hourly rate", () => {
     assert.equal(missingLine.lineItems[0]?.unit, "hour");
     assert.equal(missingLine.lineItems[0]?.unitPriceCents, SAVED_HOURLY_CENTS);
     assert.equal(missingLine.lineItems[0]?.priceSource, "computed");
+  });
+});
+
+const HEBREW_PHONE =
+  "שלושה שקעים, מאה עשרים שקל כל אחד. החלפת לוח חשמל, אלף חמש מאות שקל. שעתיים עבודה, מאתיים שקל לשעה.";
+
+const SOCKET_ID = "11111111-1111-4111-8111-111111111111";
+
+/** The phone draft: quantity glued to a fragment of the price, names dropped, saved labour rate. */
+const MERGED_PHONE_GUESS: AILineItem[] = [
+  { name: "Lump Sum", quantity: 1, unit: "job", spokenUnitPriceCents: 320, confidence: 0.4 },
+  { name: "Lump Sum", quantity: 1, unit: "job", spokenUnitPriceCents: 150000, confidence: 0.4 },
+  { name: "Labor", quantity: 2, unit: "hour", confidence: 0.5 },
+];
+
+describe("Hebrew spoken lines", () => {
+  it("prices the phone sentence: 3 sockets at 120, panel at 1500, labour 2h at 200", () => {
+    const extracted = supplementSpokenExtract(HEBREW_PHONE, MERGED_PHONE_GUESS, 0.5, [
+      { id: SOCKET_ID, name: "Socket", unit: "each" },
+    ]);
+    const { lineItems, totalCents } = validateAndBuildLineItems(
+      extracted.items,
+      [{ id: SOCKET_ID, name: "Socket", unit: "each", unit_price_cents: 8000 }],
+      {
+        hourlyRateCents: SAVED_HOURLY_CENTS,
+        spokenHours: extracted.spokenHours,
+        transcript: HEBREW_PHONE,
+        lookupRateCard: ({ name }) => (name === "Socket" ? 8000 : null),
+      },
+    );
+
+    assert.equal(extracted.spokenHours, 2);
+    assert.equal(lineItems.some((line) => /lump sum/i.test(line.name)), false);
+    assert.equal(lineItems.some((line) => line.unitPriceCents === 320), false);
+
+    const socket = lineItems.find((line) => line.name === "Socket");
+    const panel = lineItems.find((line) => /לוח חשמל/.test(line.name));
+    const labor = lineItems.find((line) => line.name === "Labor");
+    assert.equal(socket?.catalogItemId, SOCKET_ID);
+    assert.equal(socket?.quantity, 3);
+    assert.equal(socket?.unit, "each");
+    assert.equal(socket?.unitPriceCents, 12000);
+    assert.equal(socket?.priceSource, "spoken");
+    assert.equal(panel?.quantity, 1);
+    assert.equal(panel?.unit, "job");
+    assert.equal(panel?.unitPriceCents, 150000);
+    assert.equal(panel?.priceSource, "spoken");
+    assert.equal(labor?.quantity, 2);
+    assert.equal(labor?.unit, "hour");
+    assert.equal(labor?.unitPriceCents, 20000);
+    assert.equal(labor?.priceSource, "spoken");
+    assert.equal(totalCents, 226000);
+    assert.equal(lineItems.length, 3);
+
+    const copy = splitVoiceCustomerCopy(
+      {
+        clientSentence: "Lump sum work with a total cost estimate provided.",
+        assumptions: ["no electricity exchange"],
+      },
+      HEBREW_PHONE,
+    );
+    assert.equal(copy.clientSentence, null);
+    assert.equal(copy.exclusions, null);
+  });
+
+  it("leaves an English line alone when the only Hebrew word is the currency", () => {
+    const { items } = supplementSpokenExtract(
+      "two double sockets, 80 שקל each",
+      [socketLine()],
+      null,
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.name, "Double socket");
+    assert.equal(items[0]?.quantity, 2);
+  });
+
+  it("keeps 3 and 120 apart when the transcript mixes digits and Hebrew", () => {
+    const transcript = "3 שקעים, 120 שקל";
+    const { items } = supplementSpokenExtract(transcript, MERGED_PHONE_GUESS, null);
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.name, "שקעים");
+    assert.equal(items[0]?.quantity, 3);
+    assert.equal(items[0]?.unit, "each");
+    assert.equal(items[0]?.spokenUnitPriceCents, 12000);
+    assert.equal(items.some((item) => item.spokenUnitPriceCents === 320), false);
+  });
+
+  it("keeps a spoken Hebrew labour rate ahead of the saved hourly rate", () => {
+    const hourly = priceSpokenLabour(
+      "שעתיים עבודה, מאתיים שקל לשעה",
+      [{ name: "Labor", quantity: 2, unit: "hour", confidence: 0.5 }],
+      null,
+    );
+    assert.equal(hourly.spokenHours, 2);
+    assert.equal(hourly.lineItems.length, 1);
+    assert.equal(hourly.lineItems[0]?.quantity, 2);
+    assert.equal(hourly.lineItems[0]?.unit, "hour");
+    assert.equal(hourly.lineItems[0]?.unitPriceCents, 20000);
+    assert.equal(hourly.lineItems[0]?.priceSource, "spoken");
+
+    const lump = priceSpokenLabour(
+      "עבודה, מאתיים שקל",
+      [{ name: "Labor", quantity: 0.5, unit: "hour", confidence: 0.5 }],
+      0.5,
+    );
+    assert.equal(lump.spokenHours, null);
+    assert.equal(lump.lineItems.length, 1);
+    assert.equal(lump.lineItems[0]?.quantity, 1);
+    assert.equal(lump.lineItems[0]?.unit, "job");
+    assert.equal(lump.lineItems[0]?.unitPriceCents, 20000);
+    assert.equal(lump.lineItems[0]?.priceSource, "spoken");
+
+    const half = priceSpokenLabour(
+      "חצי שעה עבודה",
+      [{ name: "Labor", quantity: 1, unit: "hour", confidence: 0.5 }],
+      1,
+    );
+    assert.equal(half.spokenHours, 0.5);
+    assert.equal(half.lineItems[0]?.quantity, 0.5);
+    assert.equal(half.lineItems[0]?.unit, "hour");
+    assert.equal(half.lineItems[0]?.unitPriceCents, SAVED_HOURLY_CENTS);
+    assert.equal(half.lineItems[0]?.priceSource, "computed");
   });
 });

@@ -79,6 +79,34 @@ describe("splitVoiceCustomerCopy", () => {
     assert.equal(none.clientSentence, "Replace the outlet.");
     assert.equal(none.exclusions, null);
   });
+
+  it("drops a Hebrew replacement that the model filed as Not included, and a note nobody said", () => {
+    const transcript =
+      "שלושה שקעים, מאה עשרים שקל כל אחד. החלפת לוח חשמל, אלף חמש מאות שקל. שעתיים עבודה, מאתיים שקל לשעה.";
+    const invented = splitVoiceCustomerCopy(
+      {
+        clientSentence: "Lump sum work with a total cost estimate provided.",
+        assumptions: ["no electricity exchange"],
+      },
+      transcript,
+    );
+    assert.equal(invented.clientSentence, null);
+    assert.equal(invented.exclusions, null);
+
+    const replacementAsExclusion = splitVoiceCustomerCopy(
+      { clientSentence: null, assumptions: ["החלפת לוח חשמל"] },
+      transcript,
+    );
+    assert.equal(replacementAsExclusion.exclusions, null);
+  });
+
+  it("keeps a Hebrew exclusion the contractor actually said", () => {
+    const spoken = splitVoiceCustomerCopy(
+      { clientSentence: null, assumptions: [] },
+      "החלפת לוח חשמל. לא כולל היתר.",
+    );
+    assert.equal(spoken.exclusions, "לא כולל היתר");
+  });
 });
 
 function expectLength(value: string | null, expected: number): void {
