@@ -1,0 +1,15 @@
+title = "quoteSnap"
+
+[extend]
+useDefault = true
+
+# Exact fixture strings already in history. Do not add a path allowlist:
+# a real key committed beside a test must still fail this scan.
+[allowlist]
+description = "Local CI JWT and obvious unit-test placeholders. Not production credentials."
+regexTarget = "secret"
+regexes = [
+  '''integration-test-jwt-secret-32-chars-min''',
+  '''sk-proj-abc123def456ghi789''',
+  '''YOUR_TOKEN''',
+]
