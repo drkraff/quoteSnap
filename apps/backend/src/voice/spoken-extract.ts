@@ -9,6 +9,7 @@
 import { parseCatalogUnit } from "../catalog/units.js";
 import { POSTGRES_INTEGER_MAX } from "../quotes/integer-money.js";
 import type { AILineItem } from "../types/voice.js";
+import { applyHebrewSpokenExtract, type VoiceCatalogHint } from "./hebrew-spoken.js";
 import { SYNTHESIZED_LABOR_NAME, parseSpokenHours } from "../workers/voice-price-attach.js";
 
 const CURRENCY =
@@ -598,7 +599,10 @@ export function supplementSpokenExtract(
   transcript: string,
   items: AILineItem[],
   spokenHours: number | null,
+  catalog?: VoiceCatalogHint[] | null,
 ): { items: AILineItem[]; spokenHours: number | null } {
+  const hebrew = applyHebrewSpokenExtract(transcript, items, catalog);
+  if (hebrew) return hebrew;
   const next = items.map((item) => ({ ...item }));
   const text = transcript.toLowerCase();
   const consumed: Span[] = [];
