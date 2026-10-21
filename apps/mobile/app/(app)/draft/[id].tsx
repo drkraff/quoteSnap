@@ -186,6 +186,7 @@ import { typedPriceSource } from '../../../src/utils/price-source';
 import { colors, spacing, typography } from '../../../src/theme/tokens';
 import { BuildingQuoteState } from '../../../src/components/quotes/building-quote-state';
 import { showBuildingQuote } from '../../../src/quotes/building-quote';
+import { liveDraftQuoteFields } from '../../../src/quotes/live-draft-quote';
 import { RESUME_KIND_DRAFT } from '../../../src/quotes/resume-checkpoint';
 import {
   clearResumeCheckpoints,
@@ -414,15 +415,17 @@ function DraftScreen(): JSX.Element {
     };
   }, [id, phoneSync]);
 
-  // The Quotes list poller writes the finished lines. This screen is already
-  // open, so follow the local row instead of waiting on another navigation.
+  // The Quotes list poller writes the finished lines and rooms. This screen
+  // is already open, so follow the local row instead of waiting on remount.
   useEffect(() => {
     if (!showBuildingQuote({ status: quoteStatus, lineCount: lineItems.length })) return;
     const quoteSub = database.get<Quote>('quotes').findAndObserve(id).subscribe({
       next(record) {
         setQuote(record);
-        setQuoteStatus(record.status);
-        setQuoteAiFailureStage(record.aiFailureStage ?? null);
+        const live = liveDraftQuoteFields(record);
+        setQuoteStatus(live.status);
+        setQuoteAiFailureStage(live.aiFailureStage);
+        setRooms(live.rooms);
       },
       error() {
         // The load effect already reported a missing quote.
@@ -493,12 +496,15 @@ function DraftScreen(): JSX.Element {
     }
   }, [quoteStatus, validationError]);
 
-  // Subscribe to quote status (ai_failed → draft_local recovery)
+  // Subscribe to quote status (ai_failed → draft_local recovery) and rooms
+  // written after this editor opened empty (voice result / hydrate).
   useEffect(() => {
     if (!quote) return;
     const sub = quote.observe().subscribe((updated) => {
-      setQuoteStatus(updated.status);
-      setQuoteAiFailureStage(updated.aiFailureStage ?? null);
+      const live = liveDraftQuoteFields(updated);
+      setQuoteStatus(live.status);
+      setQuoteAiFailureStage(live.aiFailureStage);
+      setRooms(live.rooms);
     });
     return () => sub.unsubscribe();
   }, [quote]);
