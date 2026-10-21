@@ -122,14 +122,15 @@ appId: com.quotesnap.app
     visible: "Synced"
     timeout: 30000
 - takeScreenshot: 14-synced
-# Totals scroll with the quote. Share quote stays in the slim bottom row.
+# Totals scroll with the quote and sit at the end of the list, so they cannot
+# be centered. Share quote stays in the slim bottom row.
 - scrollUntilVisible:
     element:
       id: quote-totals
     direction: DOWN
     timeout: 20000
     visibilityPercentage: 100
-    centerElement: true
+    centerElement: false
 - extendedWaitUntil:
     visible: "Share quote"
     timeout: 10000
