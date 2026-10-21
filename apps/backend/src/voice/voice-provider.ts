@@ -88,10 +88,18 @@ export function usesGrok43ReasoningSwitch(model: string): boolean {
   return id === "grok-4.3" || id.startsWith("grok-4.3-");
 }
 
+function primaryLanguage(language: string | undefined): string {
+  if (!language) return "";
+  return language.trim().toLowerCase().split("-")[0] ?? "";
+}
+
 export function xaiSttFormatEnabled(language: string | undefined): boolean {
-  if (!language) return false;
-  const primary = language.trim().toLowerCase().split("-")[0] ?? "";
-  return XAI_STT_FORMAT_LANGUAGES.has(primary);
+  return XAI_STT_FORMAT_LANGUAGES.has(primaryLanguage(language));
+}
+
+/** Hebrew is not in xAI's published speech-to-text language list. */
+export function isHebrewLanguage(language: string | undefined): boolean {
+  return primaryLanguage(language) === "he";
 }
 
 export function transcriptionUrl(provider: VoiceProvider): string {

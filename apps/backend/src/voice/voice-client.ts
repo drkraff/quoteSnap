@@ -5,6 +5,10 @@
  * vendors is an OpenAI-compatible POST /v1/chat/completions. The file
  * field is last, which xAI requires. keyterm is not sent: it would bias
  * the transcript toward trade words the contractor may not have said.
+ * Hebrew is not in xAI's published language list. That call still sends
+ * language=he and omits format. If xAI rejects it and an OpenAI key was
+ * passed, the same audio is transcribed with Whisper. Extraction does not
+ * move.
  */
 
 import type { UnitSystem } from "../money/currency.js";
@@ -16,6 +20,7 @@ import {
   XAI_STT_MODEL,
   chatCompletionsUrl,
   transcriptionUrl,
+  isHebrewLanguage,
   xaiSttFormatEnabled,
   type VoiceProvider,
 } from "./voice-provider.js";
@@ -25,6 +30,8 @@ export type VoiceFetch = typeof fetch;
 export type VoiceTranscript = {
   text: string;
   raw: unknown;
+  /** Model that produced this transcript. Whisper when Hebrew fell back. */
+  model: string;
 };
 
 export type VoiceModelCompletion = {
@@ -84,11 +91,21 @@ function appendTranscriptionFields(
   if (hint.prompt) form.append("prompt", hint.prompt);
 }
 
+/**
+ * A 4xx other than auth or rate-limit means xAI refused this request.
+ * 401, 403, and 429 are not a reason to transcribe with the other vendor.
+ */
+function xaiRejectedRequest(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429;
+}
+
 export async function transcribeVoiceAudio(input: {
   provider: VoiceProvider;
   apiKey: string;
   audio: Buffer;
   language: string | undefined;
+  /** Used only when xAI rejects a Hebrew transcription. */
+  openaiApiKey?: string | null;
   fetchImpl?: VoiceFetch;
 }): Promise<VoiceTranscript> {
   const doFetch = input.fetchImpl ?? fetch;
@@ -102,9 +119,34 @@ export async function transcribeVoiceAudio(input: {
     headers: { Authorization: `Bearer ${input.apiKey}` },
     body: form,
   });
+  const fallbackKey = input.openaiApiKey?.trim() ?? "";
+  if (
+    !response.ok &&
+    input.provider === "xai" &&
+    isHebrewLanguage(input.language) &&
+    xaiRejectedRequest(response.status) &&
+    fallbackKey !== ""
+  ) {
+    try {
+      await response.text();
+    } catch {
+      // The xAI body is unused once Whisper takes the audio.
+    }
+    return transcribeVoiceAudio({
+      provider: "openai",
+      apiKey: fallbackKey,
+      audio: input.audio,
+      language: "he",
+      fetchImpl: input.fetchImpl,
+    });
+  }
   if (!response.ok) throw await providerError(label, response);
   const raw = await readJson(response, label);
-  return { text: transcriptText(raw, label), raw };
+  return {
+    text: transcriptText(raw, label),
+    raw,
+    model: input.provider === "xai" ? XAI_STT_MODEL : WHISPER_MODEL,
+  };
 }
 
 export async function completeVoiceExtract(input: {

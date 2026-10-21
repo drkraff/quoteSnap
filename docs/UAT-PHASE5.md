@@ -47,7 +47,7 @@ All must be true before Test 1.
 3. Restart Metro / rebuild so Expo reloads config (`cd apps/mobile && npm run android`).
 4. On the phone browser: `http://<LAN-IP>:3000/health`. If it fails, allow inbound TCP 3000 on the host firewall.
 
-`WHISPER_LANGUAGE` selects the transcription language for xAI and OpenAI. Unset follows the account: Israel (IL, or ILS) is Hebrew, United States is English. Set `he` or `en` to force one. An empty value opts into auto-detect. xAI writes spoken numbers and currency as digits (`format=true`) for English and the other languages that support it. Hebrew omits `format`. The official UAT prompt is English — use a United States account, set `WHISPER_LANGUAGE=en`, or speak Hebrew that matches catalog names.
+`WHISPER_LANGUAGE` selects the transcription language for xAI and OpenAI. Unset follows the account: Israel (IL, or ILS) is Hebrew, United States is English. Set `he` or `en` to force one. An empty value opts into auto-detect. xAI writes spoken numbers and currency as digits (`format=true`) for English and the other languages that support it. Hebrew omits `format`. Hebrew is not in xAI's published language list: xAI is still tried with `language=he`, and a rejected call uses Whisper when `OPENAI_API_KEY` is set. The official UAT prompt is English — use a United States account, set `WHISPER_LANGUAGE=en`, or speak Hebrew that matches catalog names.
 
 ---
 

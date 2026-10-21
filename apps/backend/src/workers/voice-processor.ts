@@ -153,6 +153,8 @@ async function processVoiceJob(job: Job<VoiceJobData>): Promise<void> {
     // b) Transcribe.
     // WHISPER_LANGUAGE overrides. Unset follows the account (IL → he).
     // Empty string opts into auto-detect. xAI omits format for Hebrew.
+    // If xAI rejects Hebrew and OPENAI_API_KEY is set, this transcription
+    // uses Whisper. Extraction stays on the selected provider.
     if (!provider) {
       throw new Error('VOICE_PROVIDER must be xai or openai');
     }
@@ -169,7 +171,17 @@ async function processVoiceJob(job: Job<VoiceJobData>): Promise<void> {
       apiKey,
       audio: audioBuffer,
       language: whisperLanguage,
+      openaiApiKey: provider === 'xai' ? voiceApiKey(process.env, 'openai') : null,
     });
+    if (transcription.model !== transcriptionModel) {
+      log('info', {
+        msg: 'voice_transcription_fallback',
+        quoteId,
+        jobId: job.id,
+        transcriptionModel: transcription.model,
+      });
+    }
+    transcriptionModel = transcription.model;
     transcriptionResponse = transcription.raw;
     const transcript = transcription.text;
     // PII: do not log transcript text (CONTEXT invariant 11). Length only.

@@ -189,6 +189,88 @@ describe("transcription request shape", () => {
     assert.equal(englishForm.get("language"), "en");
     assert.equal(englishForm.get("prompt"), null);
   });
+
+  it("uses Whisper when xAI rejects Hebrew and an OpenAI key is set", async () => {
+    const seen = record((call) => {
+      if (call.url === "https://api.x.ai/v1/stt") {
+        return jsonResponse({ error: "unsupported language" }, 400);
+      }
+      return jsonResponse({ text: HEBREW_PHONE, duration: 6 });
+    });
+    const result = await transcribeVoiceAudio({
+      provider: "xai",
+      apiKey: XAI_KEY,
+      openaiApiKey: OPENAI_KEY,
+      audio: Buffer.from("hebrew-audio"),
+      language: resolveWhisperLanguage(undefined, { countryCode: "IL" }),
+      fetchImpl: seen.fetchImpl,
+    });
+
+    assert.equal(result.text, HEBREW_PHONE);
+    assert.equal(result.model, "whisper-1");
+    assert.equal(seen.calls.length, 2);
+
+    const xaiCall = seen.calls[0]!;
+    assert.equal(xaiCall.url, "https://api.x.ai/v1/stt");
+    assert.equal(xaiCall.headers.get("authorization"), `Bearer ${XAI_KEY}`);
+    const xaiForm = formOf(xaiCall.body);
+    assert.deepEqual([...xaiForm.keys()], ["model", "language", "file"]);
+    assert.equal(xaiForm.get("model"), "grok-voice-transcribe-2.0");
+    assert.equal(xaiForm.get("language"), "he");
+    assert.equal(xaiForm.get("format"), null);
+
+    const whisper = seen.calls[1]!;
+    assert.equal(whisper.url, "https://api.openai.com/v1/audio/transcriptions");
+    assert.equal(whisper.headers.get("authorization"), `Bearer ${OPENAI_KEY}`);
+    const whisperForm = formOf(whisper.body);
+    assert.deepEqual([...whisperForm.keys()], ["model", "language", "prompt", "file"]);
+    assert.equal(whisperForm.get("model"), "whisper-1");
+    assert.equal(whisperForm.get("language"), "he");
+    assert.equal(whisperForm.get("prompt"), HEBREW_WHISPER_PROMPT);
+  });
+
+  it("keeps a Hebrew xAI rejection when there is no OpenAI key, and does not fall back for other failures", async () => {
+    async function onlyXai(status: number, language: string, openaiApiKey?: string) {
+      const seen = record(() => jsonResponse({ error: "no" }, status));
+      await assert.rejects(
+        () =>
+          transcribeVoiceAudio({
+            provider: "xai",
+            apiKey: XAI_KEY,
+            openaiApiKey,
+            audio: Buffer.from("audio"),
+            language,
+            fetchImpl: seen.fetchImpl,
+          }),
+        new RegExp(`xAI speech-to-text failed \\(${status}\\)`),
+      );
+      assert.equal(seen.calls.length, 1);
+      assert.equal(seen.calls[0]!.url, "https://api.x.ai/v1/stt");
+    }
+
+    await onlyXai(400, "he");
+    await onlyXai(400, "he", "   ");
+    await onlyXai(401, "he", OPENAI_KEY);
+    await onlyXai(403, "he-IL", OPENAI_KEY);
+    await onlyXai(429, "he", OPENAI_KEY);
+    await onlyXai(500, "he", OPENAI_KEY);
+    await onlyXai(400, "en", OPENAI_KEY);
+
+    const accepted = record(() => jsonResponse({ text: HEBREW_PHONE, duration: 2 }));
+    const ok = await transcribeVoiceAudio({
+      provider: "xai",
+      apiKey: XAI_KEY,
+      openaiApiKey: OPENAI_KEY,
+      audio: Buffer.from("hebrew-audio"),
+      language: "he-IL",
+      fetchImpl: accepted.fetchImpl,
+    });
+    assert.equal(ok.model, "grok-voice-transcribe-2.0");
+    assert.equal(ok.text, HEBREW_PHONE);
+    assert.equal(accepted.calls.length, 1);
+    assert.equal(formOf(accepted.calls[0]!.body).get("language"), "he-IL");
+    assert.equal(formOf(accepted.calls[0]!.body).get("format"), null);
+  });
 });
 
 describe("extraction request shape", () => {
