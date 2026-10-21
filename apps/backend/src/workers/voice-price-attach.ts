@@ -99,8 +99,8 @@ export function ensureLaborLineFromSpokenHours(
 
 /**
  * Spoken sell wins; mapped SKU uses catalog cents; otherwise exact rate-card;
- * otherwise labor = hours × signup hourly (unit price = hourly cents);
- * otherwise material = spoken/typed cost × (1 + signup markup/100);
+ * otherwise labor hours × signup hourly, and only when no labour sell price
+ * was spoken; otherwise material = spoken/typed cost × (1 + signup markup/100);
  * otherwise blank. Never uses trade defaults or an LLM price field.
  * Markup without a cost does not invent a SKU price. Cost without markup
  * is not treated as a sell price.
@@ -120,6 +120,9 @@ export function attachOneVoicePrice(
   if (isPositiveCents(rateCardCents)) {
     return { unitPriceCents: rateCardCents, priceSource: "learned" };
   }
+  // Signup hourly fills an hour line only after a spoken sell price, catalog
+  // price, and exact rate-card miss. "labour 100" is a spoken sell price
+  // (see supplementSpokenExtract) and must not land here.
   if (isLaborVoiceLine(line) && isPositiveCents(hourlyRateCents)) {
     return { unitPriceCents: hourlyRateCents, priceSource: "computed" };
   }
