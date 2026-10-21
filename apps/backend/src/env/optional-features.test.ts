@@ -54,6 +54,37 @@ describe("optionalFeatureReport", () => {
     assert.deepEqual(optionalFeatureReport(READY).disabled, []);
     assert.doesNotThrow(() => optionalFeatureReport({}));
   });
+
+  it("enables voice from the xAI key and does not require OpenAI", () => {
+    const xai = {
+      ...READY,
+      OPENAI_API_KEY: "",
+      XAI_API_KEY: "xai-placeholder-not-a-real-key",
+    };
+    assert.deepEqual(optionalFeatureReport(xai).disabled, []);
+    assert.deepEqual(optionalFeatureReport(xai).missing, []);
+
+    const forcedOpenAi = optionalFeatureReport({ ...xai, VOICE_PROVIDER: "openai" });
+    assert.deepEqual(forcedOpenAi.disabled, ["voice"]);
+    assert.deepEqual(forcedOpenAi.missing, ["OPENAI_API_KEY"]);
+
+    const forcedXai = optionalFeatureReport({
+      ...READY,
+      VOICE_PROVIDER: "xai",
+      XAI_API_KEY: "  ",
+    });
+    assert.deepEqual(forcedXai.disabled, ["voice"]);
+    assert.deepEqual(forcedXai.missing, ["XAI_API_KEY"]);
+
+    const typo = optionalFeatureReport({ ...READY, VOICE_PROVIDER: "grok" });
+    assert.deepEqual(typo.disabled, ["voice"]);
+    assert.deepEqual(typo.missing, ["VOICE_PROVIDER"]);
+
+    const xaiWithoutR2 = optionalFeatureReport({ ...xai, R2_BUCKET: "" });
+    assert.deepEqual(xaiWithoutR2.disabled, ["voice", "photos"]);
+    assert.deepEqual(xaiWithoutR2.missing, ["R2_BUCKET"]);
+    assert.equal(xaiWithoutR2.missing.includes("OPENAI_API_KEY"), false);
+  });
 });
 
 describe("logOptionalFeatureWarning", () => {
@@ -88,12 +119,16 @@ describe("feature gates", () => {
   it("returns 503 for voice upload and photo routes when their config is missing", async () => {
     const previous = {
       OPENAI_API_KEY: process.env["OPENAI_API_KEY"],
+      XAI_API_KEY: process.env["XAI_API_KEY"],
+      VOICE_PROVIDER: process.env["VOICE_PROVIDER"],
       R2_ACCOUNT_ID: process.env["R2_ACCOUNT_ID"],
       R2_ACCESS_KEY_ID: process.env["R2_ACCESS_KEY_ID"],
       R2_SECRET_ACCESS_KEY: process.env["R2_SECRET_ACCESS_KEY"],
       R2_BUCKET: process.env["R2_BUCKET"],
     };
     process.env["OPENAI_API_KEY"] = "";
+    delete process.env["XAI_API_KEY"];
+    delete process.env["VOICE_PROVIDER"];
     process.env["R2_ACCOUNT_ID"] = "acct";
     process.env["R2_ACCESS_KEY_ID"] = "access";
     process.env["R2_SECRET_ACCESS_KEY"] = "secret";
@@ -140,6 +175,8 @@ describe("feature gates", () => {
   it("lets the routes through when OpenAI and R2 are set", async () => {
     const previous = { ...process.env };
     Object.assign(process.env, READY);
+    delete process.env["XAI_API_KEY"];
+    delete process.env["VOICE_PROVIDER"];
     const app = express();
     app.post("/voice/upload", voiceFeatureGate, (_req, res) => {
       res.status(202).json({ ok: true });

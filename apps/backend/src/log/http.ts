@@ -16,7 +16,12 @@ export function resolveRequestId(header: string | undefined): string {
   if (!header) return randomUUID();
   const trimmed = header.trim();
   if (!SAFE_REQUEST_ID.test(trimmed)) return randomUUID();
-  if (trimmed.startsWith("sk-") || trimmed.split(".").length >= 3 || trimmed.includes("eyJ")) {
+  if (
+    trimmed.startsWith("sk-") ||
+    trimmed.startsWith("xai-") ||
+    trimmed.split(".").length >= 3 ||
+    trimmed.includes("eyJ")
+  ) {
     return randomUUID();
   }
   return trimmed;

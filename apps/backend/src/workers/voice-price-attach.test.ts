@@ -542,9 +542,17 @@ describe("ensureLaborLineFromSpokenHours / parseSpokenHours", () => {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+function voiceSources(): string {
+  return [
+    readFileSync(path.join(here, "voice-processor.ts"), "utf8"),
+    readFileSync(path.join(here, "../voice/quote-extract.ts"), "utf8"),
+    readFileSync(path.join(here, "../voice/voice-client.ts"), "utf8"),
+  ].join("\n");
+}
+
 describe("voice-processor material markup wiring", () => {
   it("loads signup markup_percent and extracts cost separately from sell price", () => {
-    const src = readFileSync(path.join(here, "voice-processor.ts"), "utf8");
+    const src = voiceSources();
     assert.match(
       src,
       /SELECT trade, hourly_rate_cents, markup_percent, unit_system, country_code, currency_code FROM contractors/,
@@ -563,7 +571,10 @@ describe("voice-processor material markup wiring", () => {
   });
 
   it("attaches prices through the async exact-lookup path before commit", () => {
-    const src = readFileSync(path.join(here, "voice-processor.ts"), "utf8");
+    const src = voiceSources();
+    assert.match(src, /transcribeVoiceAudio/);
+    assert.match(src, /completeVoiceExtract/);
+    assert.equal(src.includes("new OpenAI"), false);
     assert.match(src, /supplementSpokenExtract/);
     assert.match(src, /splitVoiceCustomerCopy/);
     assert.match(src, /transcript,/);

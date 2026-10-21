@@ -24,7 +24,7 @@ All must be true before Test 1.
 | Live backend | `apps/backend` listening on port 3000 (`PORT` in `apps/backend/.env`, default 3000). Confirm with `GET /health` → `{ "status": "ok", ... }`. |
 | Physical Android | USB debugging on; `adb devices` shows `device` (not emulator-only). Mic + airplane-mode radio transitions are why this is physical. |
 | Same Wi-Fi | Phone and host on the same LAN (not guest isolation). |
-| OpenAI key | `OPENAI_API_KEY` set in `apps/backend/.env` (Whisper + GPT-4o). |
+| Voice provider | `XAI_API_KEY` set (xAI speech-to-text + `grok-4.3`, the default when `VOICE_PROVIDER` is unset). Rollback is `VOICE_PROVIDER=openai` plus `OPENAI_API_KEY` (Whisper + GPT-4o). OpenAI is not required while the provider is xAI. Optional `VOICE_LLM_MODEL` overrides the xAI extraction model only. |
 | R2 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` set (see `apps/backend/.env.example`). Audio is uploaded then deleted after transcription. |
 | Auth secret | `JWT_ACCESS_SECRET` required (auth throws if unset). Copy the rest from `apps/backend/.env.example`. |
 | Local Docker DB | If using the `quotesnap-db` container: host port **5433** (not host Postgres on 5432). `DATABASE_URL` must match, e.g. `postgresql://postgres:postgres@localhost:5433/quotesnap`. Start with `docker start quotesnap-db`. `.env.example` defaults to `5432` — override for Docker. |
@@ -47,7 +47,7 @@ All must be true before Test 1.
 3. Restart Metro / rebuild so Expo reloads config (`cd apps/mobile && npm run android`).
 4. On the phone browser: `http://<LAN-IP>:3000/health`. If it fails, allow inbound TCP 3000 on the host firewall.
 
-Whisper language is pinned to Hebrew unless overridden (`WHISPER_LANGUAGE` in backend env; default `he`; set empty to auto-detect). The official UAT prompt is English — for English speech set `WHISPER_LANGUAGE=` (empty) or speak Hebrew that matches catalog names.
+`WHISPER_LANGUAGE` selects the transcription language for xAI and OpenAI. Unset follows the account: Israel (IL, or ILS) is Hebrew, United States is English. Set `he` or `en` to force one. An empty value opts into auto-detect. xAI writes spoken numbers and currency as digits (`format=true`) for English and the other languages that support it. Hebrew omits `format`. Hebrew is not in xAI's published language list: xAI is still tried with `language=he`, and a rejected call uses Whisper when `OPENAI_API_KEY` is set. The official UAT prompt is English — use a United States account, set `WHISPER_LANGUAGE=en`, or speak Hebrew that matches catalog names.
 
 ---
 

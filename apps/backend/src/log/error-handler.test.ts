@@ -50,6 +50,10 @@ describe("resolveRequestId", () => {
     assert.equal(replaced.includes("eyJ"), false);
     assert.notEqual(replaced, JWT);
     assert.notEqual(resolveRequestId("sk-proj-abc123def456ghi789"), "sk-proj-abc123def456ghi789");
+    assert.notEqual(
+      resolveRequestId("xai-placeholder-not-a-real-key"),
+      "xai-placeholder-not-a-real-key",
+    );
     assert.equal(resolveRequestId("bad id with spaces").includes(" "), false);
   });
 });

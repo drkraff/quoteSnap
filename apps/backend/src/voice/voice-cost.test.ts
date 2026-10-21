@@ -153,14 +153,53 @@ describe("estimateVoiceCost", () => {
   });
 
   it("labels the price table with the check date and that the figures are estimates", () => {
-    assert.equal(VOICE_COST_AS_OF, "2026-10-05");
-    assert.equal(VOICE_PRICE_TABLE.asOf, "2026-10-05");
+    assert.equal(VOICE_COST_AS_OF, "2026-10-21");
+    assert.equal(VOICE_PRICE_TABLE.asOf, "2026-10-21");
     assert.equal(VOICE_PRICE_TABLE.transcriptionUsdPerMinute[WHISPER_MODEL], 0.006);
+    assert.equal(VOICE_PRICE_TABLE.transcriptionUsdPerHour["grok-voice-transcribe-2.0"], 0.1);
     assert.equal(VOICE_PRICE_TABLE.mappingUsdPerMillionTokens[MAPPING_MODEL].input, 2.5);
     assert.equal(VOICE_PRICE_TABLE.mappingUsdPerMillionTokens[MAPPING_MODEL].output, 10);
+    assert.equal(VOICE_PRICE_TABLE.mappingUsdPerMillionTokens["grok-4.3"].input, 1.25);
+    assert.equal(VOICE_PRICE_TABLE.mappingUsdPerMillionTokens["grok-4.3"].cachedInput, 0.2);
+    assert.equal(VOICE_PRICE_TABLE.mappingUsdPerMillionTokens["grok-4.3"].output, 2.5);
     assert.match(VOICE_COST_NOTE, /2026-10-05/);
+    assert.match(VOICE_COST_NOTE, /2026-10-21/);
+    assert.match(VOICE_COST_NOTE, /0\.10\/hour/);
     assert.match(VOICE_COST_NOTE, /Estimates to verify/);
     assert.match(VOICE_COST_NOTE, /not stored/i);
+  });
+
+  it("prices grok speech-to-text by the hour and grok-4.3 by token counts", () => {
+    const hour = estimateVoiceCost({
+      transcriptionModel: "grok-voice-transcribe-2.0",
+      mappingModel: "grok-4.3",
+      audioDurationSeconds: 3600,
+      transcriptionUsage: null,
+      mappingUsage: {
+        promptTokens: 1_000,
+        completionTokens: 100,
+        totalTokens: 1_100,
+        cachedPromptTokens: 400,
+      },
+    });
+    assert.equal(hour.transcriptionUsd, 0.1);
+    assert.equal(hour.mappingUsd, 0.00108);
+    assert.equal(hour.estimatedCostUsd, 0.10108);
+
+    const ninetySeconds = estimateVoiceCost({
+      transcriptionModel: "grok-voice-transcribe-2.0",
+      mappingModel: "grok-4.3-latest",
+      audioDurationSeconds: 90,
+      transcriptionUsage: null,
+      mappingUsage: {
+        promptTokens: 1_000_000,
+        completionTokens: 0,
+        totalTokens: 1_000_000,
+        cachedPromptTokens: null,
+      },
+    });
+    assert.equal(ninetySeconds.transcriptionUsd, 0.0025);
+    assert.equal(ninetySeconds.mappingUsd, 1.25);
   });
 });
 
@@ -238,6 +277,8 @@ describe("buildVoiceCostLog", () => {
         totalTokens: 1_000_000,
         cachedPromptTokens: null,
       },
+      transcriptionModel: "whisper-1",
+      mappingModel: "gpt-4o",
     });
     assert.equal(line.msg, "voice_cost");
     assert.equal(line.quoteId, "quote-1");
@@ -249,7 +290,7 @@ describe("buildVoiceCostLog", () => {
     assert.equal(line.estimate.transcriptionUsd, null);
     assert.equal(line.estimate.mappingUsd, 2.5);
     assert.equal(line.estimatedCostUsd, null);
-    assert.equal(line.estimate.asOf, "2026-10-05");
+    assert.equal(line.estimate.asOf, "2026-10-21");
     assert.equal("stack" in line, false);
   });
 });

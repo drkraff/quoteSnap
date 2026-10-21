@@ -65,6 +65,21 @@ cd apps/backend && node dist/db/migrate.js
 
 `DATABASE_URL` must be a `postgres://` or `postgresql://` URL with a host, or a keyword string with `host=` / `hostaddr=` (Railway Postgres plugin). Missing, blank, and invalid values throw before the pool is used and before listen. The error text does not include the URL. Optional voice and R2 keys still only warn; they do not block boot.
 
+## Voice provider
+
+Voice stays off until the R2 keys are set and the selected provider has its key. `VOICE_PROVIDER` is `xai` or `openai`. When it is unset, xAI is used if `XAI_API_KEY` is set, and OpenAI otherwise.
+
+| Variable | Set this |
+| --- | --- |
+| `XAI_API_KEY` | xAI API key. Required while the provider is `xai`. |
+| `VOICE_PROVIDER` | `xai` or `openai`. Optional. Unset means `xai` when `XAI_API_KEY` is set, otherwise `openai`. |
+| `VOICE_LLM_MODEL` | Optional extraction model. Default `grok-4.3`. Ignored when the provider is `openai` (that path stays `gpt-4o`). |
+| `OPENAI_API_KEY` | Required only when the provider is `openai` (`whisper-1` and `gpt-4o`). Not required while the provider is `xai`. Keep it if you want the Hebrew transcription fallback below. |
+
+Hebrew is not in xAI's published speech-to-text language list. A Hebrew job still calls xAI with `language=he` and without `format`. If xAI rejects that request (a 4xx other than 401, 403, or 429) and `OPENAI_API_KEY` is set, that job's transcription uses Whisper and extraction stays on xAI. The cost line names `whisper-1` when that happens. With no OpenAI key, the xAI error stands.
+
+Rollback without a code change: set `VOICE_PROVIDER=openai` and keep `OPENAI_API_KEY`. `XAI_API_KEY` can stay or be removed. Speech-to-text then uses Whisper again, and extraction uses `gpt-4o`.
+
 ## Probes
 
 | Path | Meaning |
