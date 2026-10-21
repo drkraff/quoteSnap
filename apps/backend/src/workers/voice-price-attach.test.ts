@@ -551,6 +551,10 @@ describe("voice-processor material markup wiring", () => {
     assert.match(src, /markupPercent,/);
     assert.match(src, /spokenMaterialCostCents/);
     assert.match(src, /spokenUnitPriceCents is integer cents ONLY if the contractor stated a sell\/charge price/);
+    assert.match(src, /labour 100/);
+    assert.match(src, /Do NOT set quantity to 0\.5/);
+    assert.match(src, /A spoken labour price always goes in spokenUnitPriceCents/);
+    assert.match(src, /beats the saved hourly rate/);
   });
 
   it("attaches prices through the async exact-lookup path before commit", () => {
