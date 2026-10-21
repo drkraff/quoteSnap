@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   ScrollView,
-  Pressable,
   Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -17,13 +16,19 @@ import { Draft } from '../../../src/db/models/draft';
 import { fetchQuote, sendQuoteForApproval, QuoteLineItemResponse } from '../../../src/api/quotes';
 import { isConflictError } from '../../../src/api/client';
 import * as Clipboard from 'expo-clipboard';
-import { CopyApprovalLinkButton } from '../../../src/components/quotes/copy-approval-link-button';
 import { QuoteDetail } from '../../../src/components/quotes/quote-detail';
-import { FeedbackFab } from '../../../src/components/feedback/feedback-fab';
+import {
+  FilledAction,
+  QuoteActionBar,
+  TextAction,
+  quoteScrollPadding,
+  useQuoteScreenChrome,
+} from '../../../src/components/quotes/quote-screen-chrome';
 import { isOnline } from '../../../src/sync/network-monitor';
 import { useIsOnline } from '../../../src/sync/use-is-online';
 import { useContractorLocale } from '../../../src/money/use-contractor-locale';
 import {
+  COPY_APPROVAL_LINK_LABEL,
   copyApprovalMessage,
   planAfterApprovalSend,
   planCopyApprovalLink,
@@ -211,6 +216,12 @@ export default function QuoteDetailScreen(): JSX.Element {
     };
   }, [id]);
 
+  const headerMenu = useQuoteScreenChrome({
+    title: 'Quote Details',
+    status: quote?.status ?? '',
+    quoteId: typeof id === 'string' ? id : undefined,
+  });
+
   async function handleSharePress(): Promise<void> {
     if (!quote || sharing) return;
     if (!hasCustomerFacingLines(lineItems)) {
@@ -345,6 +356,7 @@ export default function QuoteDetailScreen(): JSX.Element {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={colors.accent} />
+        {headerMenu}
       </View>
     );
   }
@@ -353,6 +365,7 @@ export default function QuoteDetailScreen(): JSX.Element {
     return (
       <View style={styles.centered}>
         <Text style={styles.errorText}>{error}</Text>
+        {headerMenu}
       </View>
     );
   }
@@ -361,63 +374,59 @@ export default function QuoteDetailScreen(): JSX.Element {
     return (
       <View style={styles.centered}>
         <Text style={styles.errorText}>Quote not found</Text>
+        {headerMenu}
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl + 56 }]}
-    >
-      <QuoteDetail
-        quote={{
-          status: quote.status,
-          customerPhone: quote.customerPhone,
-          totalCents: quote.totalCents,
-          createdAt: quote.createdAt,
-          sentAt: quote.sentAt,
-          privateNote: quote.privateNote,
-          clientSentence: quote.clientSentence,
-          customerName: quote.customerName,
-          exclusions: quote.exclusions,
-          rooms: quote.rooms,
-          photos: quote.photos,
-        }}
-        lineItems={lineItems}
-      />
-      <Pressable
-        style={[styles.shareButton, sharing && styles.shareButtonBusy]}
-        onPress={() => { void handleSharePress(); }}
-        accessibilityRole="button"
-        accessibilityLabel={SHARE_QUOTE_LABEL}
-        accessibilityState={{ disabled: sharing }}
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[styles.content, { paddingBottom: quoteScrollPadding(insets.bottom) }]}
       >
-        <Text style={styles.shareButtonText}>{SHARE_QUOTE_LABEL}</Text>
-      </Pressable>
-      {quote.status === 'sent' ? (
-        <CopyApprovalLinkButton
-          busy={copyingLink}
-          message={copyMessage}
-          onPress={() => {
-            void handleCopyApprovalLink();
+        <QuoteDetail
+          quote={{
+            status: quote.status,
+            customerPhone: quote.customerPhone,
+            totalCents: quote.totalCents,
+            createdAt: quote.createdAt,
+            sentAt: quote.sentAt,
+            privateNote: quote.privateNote,
+            clientSentence: quote.clientSentence,
+            customerName: quote.customerName,
+            exclusions: quote.exclusions,
+            rooms: quote.rooms,
+            photos: quote.photos,
           }}
+          lineItems={lineItems}
         />
-      ) : null}
-      <Pressable
-        style={[styles.duplicateButton, duplicating && styles.shareButtonBusy]}
-        onPress={() => { void handleDuplicatePress(); }}
-        accessibilityRole="button"
-        accessibilityLabel={DUPLICATE_QUOTE_A11Y}
-        accessibilityState={{ disabled: duplicating }}
-        disabled={duplicating}
-      >
-        <Text style={styles.duplicateButtonText}>{DUPLICATE_QUOTE_LABEL}</Text>
-      </Pressable>
-      <Text style={styles.duplicateHint}>{DUPLICATE_QUOTE_HINT}</Text>
-    </ScrollView>
-    <FeedbackFab offset={insets.bottom + 16} quoteId={id} />
+        {copyMessage ? <Text style={styles.copyMessage}>{copyMessage}</Text> : null}
+      </ScrollView>
+      <QuoteActionBar bottomInset={insets.bottom}>
+        <FilledAction
+          testID="quote-share"
+          label={SHARE_QUOTE_LABEL}
+          onPress={() => { void handleSharePress(); }}
+          disabled={sharing}
+        />
+        {quote.status === 'sent' ? (
+          <TextAction
+            label={copyingLink ? 'Copying…' : COPY_APPROVAL_LINK_LABEL}
+            accessibilityLabel={COPY_APPROVAL_LINK_LABEL}
+            onPress={() => { void handleCopyApprovalLink(); }}
+            disabled={copyingLink}
+          />
+        ) : null}
+        <TextAction
+          label={DUPLICATE_QUOTE_LABEL}
+          accessibilityLabel={DUPLICATE_QUOTE_A11Y}
+          accessibilityHint={DUPLICATE_QUOTE_HINT}
+          onPress={() => { void handleDuplicatePress(); }}
+          disabled={duplicating}
+        />
+      </QuoteActionBar>
+      {headerMenu}
     </View>
   );
 }
@@ -444,44 +453,10 @@ const styles = StyleSheet.create({
     color: colors.mutedText,
     textAlign: 'center',
   },
-  shareButton: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.lg,
-    height: 48,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.dominant,
-  },
-  shareButtonBusy: {
-    opacity: 0.6,
-  },
-  shareButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.accent,
-  },
-  duplicateButton: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.sm,
-    height: 48,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-  },
-  duplicateButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  duplicateHint: {
+  copyMessage: {
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     fontSize: typography.label.fontSize,
-    fontWeight: typography.label.fontWeight,
     lineHeight: typography.label.lineHeight,
     color: colors.mutedText,
   },

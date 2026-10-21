@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useContractorLocale } from '../../money/use-contractor-locale';
 import { dollarsToCents } from '../../onboarding/profile';
 import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../../theme/tokens';
+import { QuoteLineLayout } from './quote-screen-chrome';
 import {
   LINE_TOTAL_LABEL,
   UNIT_PRICE_LABEL,
@@ -29,6 +30,8 @@ interface LineItemRowProps {
   onDelete: () => void;
   confidence?: 'review' | 'needs_input';
   priceSource?: string | null;
+  /** Set on the last line so UI tests can prove it is not covered. */
+  testID?: string;
 }
 
 type EditField = 'name' | 'qty' | 'price';
@@ -45,6 +48,7 @@ export function LineItemRow({
   onDelete,
   confidence,
   priceSource,
+  testID,
 }: LineItemRowProps): JSX.Element {
   const locale = useContractorLocale();
   const currency = locale.currencyCode;
@@ -110,10 +114,12 @@ export function LineItemRow({
 
   return (
     <Swipeable renderRightActions={renderRightActions} overshootRight={false}>
-      <View
-        style={[styles.row, tierBorderStyle]}
+      <QuoteLineLayout
+        testID={testID}
+        style={tierBorderStyle}
         accessibilityLabel={`${name}. ${sourceTag ?? 'price set'}. ${mathLabel}. ${UNIT_PRICE_LABEL} ${formatUnitPriceLabel(unitPriceCents, currency)}. ${LINE_TOTAL_LABEL} ${priceUnknown ? 'not set' : formatMoneyCents(totalCents, currency)}`}
-      >
+        leading={
+          <View>
         <View style={styles.nameRow}>
           <View style={styles.nameBlock}>
             {editing === 'name' ? (
@@ -224,16 +230,24 @@ export function LineItemRow({
               </Pressable>
             )}
           </View>
-
-          <View style={styles.columnEnd}>
-            <Text style={styles.columnLabel}>{LINE_TOTAL_LABEL}</Text>
-            <Text style={[styles.totalText, priceUnknown && styles.priceUnknown]}>{lineTotalText}</Text>
-          </View>
         </View>
 
         {confidence === 'review' ? <Text style={styles.badgeAmber}>Review</Text> : null}
         {confidence === 'needs_input' ? <Text style={styles.badgeRed}>Needs Input</Text> : null}
-      </View>
+          </View>
+        }
+        trailing={
+          <View>
+            <Text style={styles.columnLabel}>{LINE_TOTAL_LABEL}</Text>
+            <Text
+              testID={testID ? `${testID}-total` : undefined}
+              style={[styles.totalText, priceUnknown && styles.priceUnknown]}
+            >
+              {lineTotalText}
+            </Text>
+          </View>
+        }
+      />
     </Swipeable>
   );
 }
@@ -343,12 +357,12 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   totalText: {
-    minHeight: MIN_TOUCH_TARGET,
-    fontSize: typography.display.fontSize,
-    fontWeight: typography.display.fontWeight,
-    lineHeight: typography.display.lineHeight,
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
     color: colors.text,
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   priceUnknown: {
     color: colors.destructive,

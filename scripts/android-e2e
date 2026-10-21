@@ -130,6 +130,13 @@ ensure_host_route() {
   adb root >/dev/null 2>&1 || true
   adb wait-for-device >/dev/null 2>&1 || true
   adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
+  # API 34 virtio Wi-Fi can come up DORMANT, so the guest has an address and
+  # still no usable IPv4 route. eth0 is the classic user-mode NAT. Installing
+  # that prefix into Android's wlan0 policy table lets the app reach 10.0.2.2.
+  adb shell ip link set eth0 up >/dev/null 2>&1 || true
+  adb shell ip addr add 10.0.2.15/24 dev eth0 >/dev/null 2>&1 || true
+  adb shell ip route add 10.0.2.0/24 dev eth0 table wlan0 >/dev/null 2>&1 || true
+  adb shell ip route add default via 10.0.2.2 dev eth0 table wlan0 >/dev/null 2>&1 || true
   local i
   for i in $(seq 1 20); do
     if adb shell ping -c 1 -W 2 10.0.2.2 >/dev/null 2>&1; then
@@ -224,6 +231,14 @@ ensure_avd() {
     grep -q '^hw.audioInput=' "$ini" || echo 'hw.audioInput=yes' >> "$ini"
     grep -q '^hw.ramSize=' "$ini" || echo 'hw.ramSize=1536' >> "$ini"
     grep -q '^hw.keyboard=' "$ini" || echo 'hw.keyboard=yes' >> "$ini"
+    # Optional 360x740 dp window (720x1480 @ 320dpi), the logical size of a
+    # 1080x2220 phone. CI boots its own Pixel 6 and does not read this. Example:
+    # ANDROID_E2E_LCD_WIDTH=720 ANDROID_E2E_LCD_HEIGHT=1480 ANDROID_E2E_LCD_DENSITY=320
+    if [[ -n "${ANDROID_E2E_LCD_WIDTH:-}" && -n "${ANDROID_E2E_LCD_HEIGHT:-}" && -n "${ANDROID_E2E_LCD_DENSITY:-}" ]]; then
+      sed -E -i '/^hw\.lcd\.(width|height|density)[[:space:]]*=/d' "$ini"
+      printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\n' \
+        "$ANDROID_E2E_LCD_WIDTH" "$ANDROID_E2E_LCD_HEIGHT" "$ANDROID_E2E_LCD_DENSITY" >> "$ini"
+    fi
   fi
 }
 

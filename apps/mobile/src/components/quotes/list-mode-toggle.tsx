@@ -60,6 +60,7 @@ function ModeTab({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
+    alignSelf: 'stretch',
     marginHorizontal: spacing.md,
     marginTop: spacing.sm,
     padding: 4,

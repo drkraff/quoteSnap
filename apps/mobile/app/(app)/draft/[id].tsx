@@ -28,8 +28,6 @@ import {
   LineItem,
   parseLineItems,
   ADD_LINE_LABEL,
-  QUOTE_TOTAL_LABEL,
-  SUBTOTAL_LABEL,
   addItem,
   addAlternate,
   addFreeTextLine,
@@ -93,7 +91,14 @@ import { ClientSentenceField } from '../../../src/components/quotes/client-sente
 import { PrivateNoteSheet } from '../../../src/components/quotes/private-note-sheet';
 import { PhotoStrip } from '../../../src/components/quotes/photo-strip';
 import { UndoToast } from '../../../src/components/catalog/undo-toast';
-import { FeedbackFab } from '../../../src/components/feedback/feedback-fab';
+import {
+  FilledAction,
+  QuoteActionBar,
+  QuoteTotalsBlock,
+  TextAction,
+  quoteScrollPadding,
+  useQuoteScreenChrome,
+} from '../../../src/components/quotes/quote-screen-chrome';
 import { AiFailedBanner } from '../../../src/components/quotes/ai-failed-banner';
 import { ReviewBeforeSendingBanner } from '../../../src/components/quotes/review-before-sending-banner';
 import {
@@ -1324,10 +1329,17 @@ function DraftScreen(): JSX.Element {
     router.back();
   }
 
+  const headerMenu = useQuoteScreenChrome({
+    title: 'New Quote',
+    status: quoteStatus,
+    quoteId: quote?.serverId || (typeof id === 'string' ? id : undefined),
+  });
+
   if (loading) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={colors.accent} />
+        {headerMenu}
       </View>
     );
   }
@@ -1336,12 +1348,18 @@ function DraftScreen(): JSX.Element {
     return (
       <View style={styles.centered}>
         <Text style={styles.errorText}>{loadError || QUOTE_NOT_FOUND}</Text>
+        {headerMenu}
       </View>
     );
   }
 
   if (showBuildingQuote({ status: quoteStatus, lineCount: lineItems.length })) {
-    return <BuildingQuoteState />;
+    return (
+      <>
+        <BuildingQuoteState />
+        {headerMenu}
+      </>
+    );
   }
 
   const sendEnabled = canSend(lineItems.length, phone) && !needsReview;
@@ -1469,6 +1487,7 @@ function DraftScreen(): JSX.Element {
           return (
             <View style={isAlt ? styles.altBlock : undefined}>
               <LineItemRow
+                testID={index === lineItems.length - 1 ? 'draft-line-last' : undefined}
                 name={item.name}
                 quantity={item.quantity}
                 unit={item.unit}
@@ -1716,72 +1735,48 @@ function DraftScreen(): JSX.Element {
               onChangeText={handlePrivateNoteChange}
               onBlur={handlePrivateNoteBlur}
             />
+            <View style={styles.phoneBlock}>
+              <TextInput
+                style={[styles.phoneInput, styles.phoneInputDefault]}
+                keyboardType="phone-pad"
+                placeholder="Customer phone number"
+                placeholderTextColor={colors.mutedText}
+                value={phone}
+                onChangeText={handlePhoneChange}
+                onBlur={() => { void phoneSync.flush(); }}
+                returnKeyType="done"
+              />
+              {validationError.length > 0 ? (
+                <Text style={styles.validationError}>{validationError}</Text>
+              ) : null}
+            </View>
+            <QuoteTotalsBlock
+              subtotal={subtotalDisplay}
+              taxLabel={`${taxLabelForCountry(locale.countryCode)} ${formatVatPercent(locale.vatPercent)}%`}
+              taxAmount={vatDisplay}
+              total={totalDisplay}
+            />
           </>
         }
-        contentContainerStyle={{ paddingBottom: 260 }}
+        style={styles.list}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: quoteScrollPadding(insets.bottom) }}
       />
 
-      {/* Sticky footer */}
-      <View
-        style={[
-          styles.footer,
-          { paddingBottom: insets.bottom + spacing.md },
-        ]}
-      >
-        <TextInput
-          style={[styles.phoneInput, styles.phoneInputDefault]}
-          keyboardType="phone-pad"
-          placeholder="Customer phone number"
-          placeholderTextColor={colors.mutedText}
-          value={phone}
-          onChangeText={handlePhoneChange}
-          onBlur={() => { void phoneSync.flush(); }}
-          returnKeyType="done"
-        />
-        {validationError.length > 0 && (
-          <Text style={styles.validationError}>{validationError}</Text>
-        )}
-        <View style={styles.totalRow}>
-          <Text style={styles.subtotalLabel}>{SUBTOTAL_LABEL}</Text>
-          <Text style={styles.subtotalAmount}>{subtotalDisplay}</Text>
-        </View>
-        <View style={styles.totalRow}>
-          <Text style={styles.subtotalLabel}>{taxLabelForCountry(locale.countryCode)} {formatVatPercent(locale.vatPercent)}%</Text>
-          <Text style={styles.subtotalAmount}>{vatDisplay}</Text>
-        </View>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>{QUOTE_TOTAL_LABEL}</Text>
-          <Text style={styles.totalAmount}>{totalDisplay}</Text>
-        </View>
-        <Pressable
+      <QuoteActionBar bottomInset={insets.bottom}>
+        <FilledAction
           testID="draft-share"
-          style={[styles.shareButton, sharing && styles.shareButtonBusy]}
+          label={SHARE_QUOTE_LABEL}
           onPress={() => { void handleSharePress(); }}
-          accessibilityRole="button"
-          accessibilityLabel={SHARE_QUOTE_LABEL}
-          accessibilityState={{ disabled: sharing }}
-        >
-          <Text style={styles.shareButtonText}>{SHARE_QUOTE_LABEL}</Text>
-        </Pressable>
-        <Pressable
-          style={[
-            styles.sendButton,
-            { backgroundColor: sendEnabled ? colors.accent : colors.secondary },
-          ]}
-          onPress={() => { void handleSendPress(); }}
+          disabled={sharing}
+        />
+        <TextAction
+          label="Send Quote"
           accessibilityLabel="Send quote to customer"
-          accessibilityState={{ disabled: !sendEnabled }}
-        >
-          <Text
-            style={[
-              styles.sendButtonText,
-              { color: sendEnabled ? colors.text : colors.mutedText },
-            ]}
-          >
-            Send Quote
-          </Text>
-        </Pressable>
-      </View>
+          onPress={() => { void handleSendPress(); }}
+          disabled={!sendEnabled}
+        />
+      </QuoteActionBar>
 
       <PriceEditSheet
         visible={priceEditIndex !== null}
@@ -1855,7 +1850,7 @@ function DraftScreen(): JSX.Element {
           setUndoItem(null);
         }}
       />
-      <FeedbackFab edge="top" offset={12} quoteId={quote.serverId || id} />
+      {headerMenu}
     </KeyboardAvoidingView>
   );
 }
@@ -1864,6 +1859,14 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.dominant,
+  },
+  list: {
+    flex: 1,
+  },
+  phoneBlock: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    gap: spacing.sm,
   },
   centered: {
     flex: 1,
@@ -2045,48 +2048,6 @@ const styles = StyleSheet.create({
     lineHeight: typography.body.lineHeight,
     color: colors.mutedText,
   },
-  totalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 44,
-  },
-  subtotalLabel: {
-    fontSize: typography.body.fontSize,
-    fontWeight: typography.body.fontWeight,
-    lineHeight: typography.body.lineHeight,
-    color: colors.mutedText,
-  },
-  subtotalAmount: {
-    fontSize: typography.body.fontSize,
-    fontWeight: typography.body.fontWeight,
-    lineHeight: typography.body.lineHeight,
-    color: colors.mutedText,
-  },
-  totalLabel: {
-    fontSize: typography.body.fontSize,
-    fontWeight: '700',
-    lineHeight: typography.body.lineHeight,
-    color: colors.text,
-  },
-  totalAmount: {
-    fontSize: 20,
-    fontWeight: '700',
-    lineHeight: 26,
-    color: colors.text,
-  },
-  footer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: colors.dominant,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    gap: spacing.sm,
-  },
   customerFields: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
@@ -2143,33 +2104,6 @@ const styles = StyleSheet.create({
     fontWeight: typography.label.fontWeight,
     lineHeight: typography.label.lineHeight,
     color: colors.errorText,
-  },
-  sendButton: {
-    height: 52,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  shareButton: {
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.dominant,
-  },
-  shareButtonBusy: {
-    opacity: 0.6,
-  },
-  shareButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
   },
 });
 
