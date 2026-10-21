@@ -501,7 +501,7 @@ describe("rate card isolation", () => {
   });
 
   it("does not put a guessed unitPriceCents field on the GPT extract schema", () => {
-    const src = readFileSync(path.join(here, "../workers/voice-processor.ts"), "utf8");
+    const src = readFileSync(path.join(here, "../voice/quote-extract.ts"), "utf8");
     assert.match(src, /spokenUnitPriceCents/);
     assert.match(src, /spokenMaterialCostCents/);
     assert.doesNotMatch(src, /catalogItemId: \{ type: 'string', description: 'ID from the provided catalog' \}/);

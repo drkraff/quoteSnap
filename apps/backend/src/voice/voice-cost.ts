@@ -1,24 +1,40 @@
 /**
- * Estimated OpenAI spend for one voice job.
+ * Estimated vendor spend for one voice job.
  *
- * List prices checked 2026-10-05:
- * - whisper-1: $0.006 per minute
+ * List prices:
+ * - whisper-1: $0.006 per minute (checked 2026-10-05)
  *   https://developers.openai.com/api/docs/models/whisper-1
  * - gpt-4o: $2.50 / 1M input, $1.25 / 1M cached input, $10.00 / 1M output
+ *   (checked 2026-10-05)
  *   https://developers.openai.com/api/docs/models/gpt-4o
+ * - grok-voice-transcribe-2.0 REST: $0.10 per hour of audio (checked 2026-10-21)
+ *   https://docs.x.ai/developers/models/speech-to-text
+ * - grok-4.3, prompts under 200k tokens: $1.25 / 1M input, $0.20 / 1M cached
+ *   input, $2.50 / 1M output (checked 2026-10-21)
+ *   https://docs.x.ai/docs/models
+ *   https://docs.x.ai/developers/models/grok-4.3
+ *
+ * grok-4.3 bills a higher rate once the prompt reaches 200k tokens. A voice
+ * transcript stays under that, so this estimate uses the short-context rates.
+ * grok-4.3-latest is the documented alias and uses the same rates.
  *
  * These are estimates to verify against the pricing page and the invoice.
  * They are not billed amounts and are not stored.
  */
 
-export const VOICE_COST_AS_OF = "2026-10-05";
+import {
+  MAPPING_MODEL,
+  WHISPER_MODEL,
+  XAI_MAPPING_MODEL,
+  XAI_STT_MODEL,
+} from "./voice-provider.js";
+
+export { MAPPING_MODEL, WHISPER_MODEL, XAI_MAPPING_MODEL, XAI_STT_MODEL };
+
+export const VOICE_COST_AS_OF = "2026-10-21";
 
 export const VOICE_COST_NOTE =
-  "Estimated from published OpenAI list prices as of 2026-10-05 (whisper-1 $0.006/minute; gpt-4o $2.50/1M input, $1.25/1M cached input, $10/1M output). Estimates to verify against the pricing page and the invoice. Not a billed amount and not stored.";
-
-/** Model strings passed to the OpenAI calls. Do not change them here alone. */
-export const WHISPER_MODEL = "whisper-1";
-export const MAPPING_MODEL = "gpt-4o";
+  "Estimated from published list prices (OpenAI as of 2026-10-05: whisper-1 $0.006/minute; gpt-4o $2.50/1M input, $1.25/1M cached input, $10/1M output. xAI as of 2026-10-21: grok-voice-transcribe-2.0 REST $0.10/hour; grok-4.3 $1.25/1M input, $0.20/1M cached input, $2.50/1M output). Estimates to verify against the pricing page and the invoice. Not a billed amount and not stored.";
 
 export const VOICE_PRICE_TABLE = {
   asOf: VOICE_COST_AS_OF,
@@ -26,11 +42,24 @@ export const VOICE_PRICE_TABLE = {
   transcriptionUsdPerMinute: {
     [WHISPER_MODEL]: 0.006,
   },
+  transcriptionUsdPerHour: {
+    [XAI_STT_MODEL]: 0.1,
+  },
   mappingUsdPerMillionTokens: {
     [MAPPING_MODEL]: {
       input: 2.5,
       cachedInput: 1.25,
       output: 10,
+    },
+    [XAI_MAPPING_MODEL]: {
+      input: 1.25,
+      cachedInput: 0.2,
+      output: 2.5,
+    },
+    "grok-4.3-latest": {
+      input: 1.25,
+      cachedInput: 0.2,
+      output: 2.5,
     },
   },
 } as const;
@@ -149,12 +178,15 @@ function transcriptionUsd(
   model: string,
   audioDurationSeconds: number | null,
 ): number | null {
-  const table = VOICE_PRICE_TABLE.transcriptionUsdPerMinute as Record<string, number>;
-  const perMinute = table[model];
-  if (perMinute === undefined) return null;
   if (audioDurationSeconds === null) return null;
   if (!Number.isFinite(audioDurationSeconds) || audioDurationSeconds < 0) return null;
-  return roundUsd((audioDurationSeconds / 60) * perMinute);
+  const perMinute = (
+    VOICE_PRICE_TABLE.transcriptionUsdPerMinute as Record<string, number>
+  )[model];
+  if (perMinute !== undefined) return roundUsd((audioDurationSeconds / 60) * perMinute);
+  const perHour = (VOICE_PRICE_TABLE.transcriptionUsdPerHour as Record<string, number>)[model];
+  if (perHour === undefined) return null;
+  return roundUsd((audioDurationSeconds * perHour) / 3600);
 }
 
 function mappingUsd(model: string, usage: TokenUsage | null): number | null {
@@ -203,7 +235,7 @@ export type VoiceCostLog = {
   quoteId: string;
   jobId: string | null;
   audioDurationSeconds: number | null;
-  models: { transcription: typeof WHISPER_MODEL; mapping: typeof MAPPING_MODEL };
+  models: { transcription: string; mapping: string };
   usage: { transcription: TokenUsage | null; mapping: TokenUsage | null };
   estimatedCostUsd: number | null;
   estimate: {
@@ -222,10 +254,12 @@ export function buildVoiceCostLog(input: {
   audioDurationSeconds: number | null;
   transcriptionUsage: TokenUsage | null;
   mappingUsage: TokenUsage | null;
+  transcriptionModel: string;
+  mappingModel: string;
 }): VoiceCostLog {
   const estimate = estimateVoiceCost({
-    transcriptionModel: WHISPER_MODEL,
-    mappingModel: MAPPING_MODEL,
+    transcriptionModel: input.transcriptionModel,
+    mappingModel: input.mappingModel,
     audioDurationSeconds: input.audioDurationSeconds,
     transcriptionUsage: input.transcriptionUsage,
     mappingUsage: input.mappingUsage,
@@ -235,7 +269,7 @@ export function buildVoiceCostLog(input: {
     quoteId: input.quoteId,
     jobId: input.jobId,
     audioDurationSeconds: input.audioDurationSeconds,
-    models: { transcription: WHISPER_MODEL, mapping: MAPPING_MODEL },
+    models: { transcription: input.transcriptionModel, mapping: input.mappingModel },
     usage: {
       transcription: input.transcriptionUsage,
       mapping: input.mappingUsage,

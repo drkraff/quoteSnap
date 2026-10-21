@@ -17,7 +17,7 @@ All must be true before item 1.
 | Window | After 14:00 local. Physical phone only — not an emulator, not Expo Go. |
 | Metro | USB + `npm run android` from `apps/mobile`. Same Wi-Fi as the laptop. |
 | API URL | Gitignored `apps/mobile/.env`: `EXPO_PUBLIC_API_URL=http://<LAN-IP>:3000`. Phone browser can load `http://<LAN-IP>:3000/health`. Fallback `10.0.2.2` is emulator-only. |
-| Backend | `apps/backend` `npm run dev` on 3000 with `DATABASE_URL`, `JWT_ACCESS_SECRET`, `OPENAI_API_KEY`, R2 keys. Whisper default is English (`en`). |
+| Backend | `apps/backend` `npm run dev` on 3000 with `DATABASE_URL`, `JWT_ACCESS_SECRET`, R2 keys, and either `XAI_API_KEY` (voice uses xAI unless `VOICE_PROVIDER=openai`) or `OPENAI_API_KEY` with `VOICE_PROVIDER=openai`. Unset transcription language follows the account; an account that is not Israel is English. |
 | Native modules | Photos and **Share quote** need a native rebuild that includes `expo-image-picker`, `expo-print`, and `expo-sharing` (not Expo Go). |
 | Clean account | Prefer a new register. Hard reset: `adb shell pm clear com.quotesnap.app`. |
 

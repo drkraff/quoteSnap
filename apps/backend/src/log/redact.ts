@@ -18,6 +18,7 @@ const SENSITIVE_KEYS = new Set([
   "phone",
   "apikey",
   "openaiapikey",
+  "xaiapikey",
   "accesstoken",
   "refreshtoken",
   "idtoken",
@@ -30,12 +31,12 @@ const SENSITIVE_KEYS = new Set([
 
 const SIGNED_URL = /https?:\/\/[^\s"'<>]+/gi;
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
-const OPENAI_KEY = /\bsk-[A-Za-z0-9_-]{12,}\b/g;
+const OPENAI_KEY = /\b(?:sk|xai)-[A-Za-z0-9_-]{12,}\b/g;
 const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const APPROVAL_PATH = /\/q\/[^/?#\s]+/g;
 const TOKEN_QUERY = /([?&](?:token|access_token|refresh_token|approval_token)=)[^&#\s]+/gi;
 const JSON_SECRET =
-  /("(?:password|passwordHash|password_hash|customerPhone|customer_phone|phone|authorization|apiKey|api_key|openai_api_key|token|accessToken|refreshToken)"\s*:\s*")([^"\\]*)(")/gi;
+  /("(?:password|passwordHash|password_hash|customerPhone|customer_phone|phone|authorization|apiKey|api_key|openai_api_key|xai_api_key|token|accessToken|refreshToken)"\s*:\s*")([^"\\]*)(")/gi;
 const PASSWORD_ASSIGN = /((?:password|passwd|pwd)\s*["']?\s*[:=]\s*["']?)([^"'&\s]+)/gi;
 const PHONE_ASSIGN =
   /((?:customer[_-]?phone|phone)\s*["']?\s*[:=]\s*["']?)(\+?\d[\d\s().-]{6,20})/gi;

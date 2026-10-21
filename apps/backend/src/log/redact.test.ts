@@ -13,10 +13,12 @@ const SIGNED =
 
 describe("redactString", () => {
   it("redacts authorization schemes, JWTs, and OpenAI keys", () => {
-    const input = `Authorization: Bearer ${JWT} basic Basic ${OPENAI_KEY} key ${OPENAI_KEY}`;
+    const xaiKey = "xai-placeholder-not-a-real-key";
+    const input = `Authorization: Bearer ${JWT} basic Basic ${OPENAI_KEY} key ${OPENAI_KEY} ${xaiKey}`;
     const out = redactString(input);
     assert.equal(out.includes(JWT), false);
     assert.equal(out.includes(OPENAI_KEY), false);
+    assert.equal(out.includes(xaiKey), false);
     assert.match(out, /Bearer \[redacted\]/);
     assert.match(out, /Basic \[redacted\]/);
   });
