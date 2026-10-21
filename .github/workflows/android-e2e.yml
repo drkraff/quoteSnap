@@ -47,6 +47,25 @@ jobs:
       - name: Build debug APK
         run: npm run android:e2e -- --build-only
 
+      # The debug build installs an NDK into the hosted SDK and leaves Gradle
+      # outputs behind. The emulator action then unpacks a system image, and
+      # the runner disk fills up ("No space left on device") before boot.
+      # The APK itself stays; later steps only install it.
+      - name: Free disk for the emulator image
+        run: |
+          df -h
+          rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" \
+            "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmake" \
+            "$HOME/.gradle/caches" \
+            apps/mobile/android/.gradle \
+            apps/mobile/android/build \
+            apps/mobile/android/app/build/intermediates \
+            apps/mobile/android/app/build/tmp \
+            apps/mobile/android/app/build/generated \
+            apps/mobile/android/app/build/kotlin
+          test -f apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          df -h
+
       # ubuntu-latest has /dev/kvm, but the runner user cannot open it until this
       # udev rule runs. Without it the emulator action turns acceleration off.
       - name: Enable KVM
