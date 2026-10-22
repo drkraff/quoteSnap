@@ -401,7 +401,7 @@ describe("postgres integration", { concurrency: false }, () => {
       releaseHold();
       const [approved, declined] = await Promise.all([approve, decline]);
       assert.equal(approved.status, 200);
-      assert.equal(declined.status, 200);
+      assert.equal(declined.status, 409);
       assert.equal(decisionPhrase(approved.html), "approved");
       assert.equal(decisionPhrase(declined.html), "approved");
       assert.equal(declined.html.includes("Something went wrong."), false);
@@ -439,8 +439,8 @@ describe("postgres integration", { concurrency: false }, () => {
       ]);
       const approveHtml = await approveRes.text();
       const declineHtml = await declineRes.text();
-      assert.equal(approveRes.status, 200);
-      assert.equal(declineRes.status, 200);
+      const statuses = [approveRes.status, declineRes.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [200, 409]);
       const approvePhrase = decisionPhrase(approveHtml);
       const declinePhrase = decisionPhrase(declineHtml);
       assert.notEqual(approvePhrase, "other");

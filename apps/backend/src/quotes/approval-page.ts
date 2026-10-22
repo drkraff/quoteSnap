@@ -2,6 +2,7 @@
  * SMS-04 / SMS-06 / SMS-07 / SMS-09: public approval HTML from the snapshot.
  * Lookup treats a past expires_at as expired even before the pg-boss job runs.
  * A second tap, or the opposite tap, does not flip approved/declined.
+ * That repeat POST is 409 with the same decided page. GET of it stays 200.
  */
 
 import { customerUnitLabel } from "../catalog/units.js";
@@ -85,8 +86,8 @@ export type ApprovalView =
   | { kind: "not_found" }
   | { kind: "expired" }
   | { kind: "open"; page: ApprovalPageModel }
-  | { kind: "approved"; page: ApprovalPageModel; decidedAt: string | null }
-  | { kind: "declined"; page: ApprovalPageModel; decidedAt: string | null };
+  | { kind: "approved"; page: ApprovalPageModel; decidedAt: string | null; alreadyDecided?: boolean }
+  | { kind: "declined"; page: ApprovalPageModel; decidedAt: string | null; alreadyDecided?: boolean };
 
 export type ApprovalHttpResult = {
   status: number;
@@ -547,6 +548,17 @@ export async function viewApproval(
 }
 
 /**
+ * The decision was already on the row before this POST wrote anything.
+ * GET does not set this, so the same page stays 200 there.
+ */
+function flagAlreadyDecided(view: ApprovalView): ApprovalView {
+  if (view.kind === "approved" || view.kind === "declined") {
+    return { ...view, alreadyDecided: true };
+  }
+  return view;
+}
+
+/**
  * One-tap approve or decline. Decided quotes stay decided. Expired quotes
  * are not approved. The snapshot row is never updated.
  */
@@ -566,7 +578,7 @@ export async function decideApproval(
   }
   const current = classifyApprovalRow(row, now, token);
   if (current.kind !== "open") {
-    return current;
+    return flagAlreadyDecided(current);
   }
   const sql = action === "approve" ? MARK_QUOTE_APPROVED_SQL : MARK_QUOTE_DECLINED_SQL;
   const updated = await queryFn(sql, [row.quote_id, now]);
@@ -575,7 +587,7 @@ export async function decideApproval(
     if (!again) {
       return { kind: "not_found" };
     }
-    return classifyApprovalRow(again, now, token);
+    return flagAlreadyDecided(classifyApprovalRow(again, now, token));
   }
   const decidedAt = asDate(
     (updated.rows[0] as { approved_at?: Date | string | null; declined_at?: Date | string | null })[
@@ -605,5 +617,13 @@ export async function approvalHttpResult(args: {
   const view = args.action
     ? await decideApproval(args.queryFn, args.token, args.action, args.now)
     : await viewApproval(args.queryFn, args.token, args.now);
-  return renderApprovalView(view);
+  const rendered = renderApprovalView(view);
+  if (
+    args.action &&
+    (view.kind === "approved" || view.kind === "declined") &&
+    view.alreadyDecided
+  ) {
+    return { status: 409, html: rendered.html };
+  }
+  return rendered;
 }
