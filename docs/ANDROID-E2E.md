@@ -34,6 +34,9 @@ Useful flags:
 npm run android:e2e -- --build-only        # prebuild and assembleDebug, then stop
 npm run android:e2e -- --assume-emulator   # CI already booted the emulator
 npm run android:e2e -- --skip-build        # reinstall the existing debug APK
+# 720x1480 at 320dpi is 360x740 dp, the same logical size as 1080x2220 at 480dpi.
+# The higher pixel grid is unstable under software rendering. CI keeps Pixel 6.
+ANDROID_E2E_LCD_WIDTH=720 ANDROID_E2E_LCD_HEIGHT=1480 ANDROID_E2E_LCD_DENSITY=320 npm run android:e2e
 node e2e/android/mock-api.mjs --self-test  # stub only, no emulator
 ```
 
@@ -50,13 +53,13 @@ The sample wav is a short tone, not a spoken quote. The emulator recording can b
 | Flow | What it checks |
 | --- | --- |
 | `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list |
-| `e2e/android/flows/02-voice-quote.yaml` | Record, stay on the building draft, wait until the stub line shows **$255.00** and **Move to: Kitchen** without relaunching, wait for **Synced**, open the share sheet |
+| `e2e/android/flows/02-voice-quote.yaml` | Record, stay on the building draft until the stub lands, reopen that quote from Quotes, and require the last line (**Kitchen faucet**) fully on screen with its total tappable above the slim Share quote row. Then **Move to: Kitchen**, **Synced**, in-scroll totals, and the share sheet. Log out is in the header menu. |
 | `e2e/android/flows/03-login.yaml` | Cold login as the same contractor and the synced quote is back |
 
-Screenshots are named `01-login` through `17-logged-in-quote`.
+Screenshots are named `01-login` through `17-logged-in-quote`, plus `14b-totals` (totals in the scroll, Share quote in the bottom row).
 
 ## GitHub Actions
 
-[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner` with a Pixel 6 profile, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. The action's default AVD is 320×640, and on that screen the draft total footer covers the spoken line. A truncated emulator zip is retried once. A Maestro failure is not retried.
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner` with a Pixel 6 profile, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. The action's default AVD is 320×640. A truncated emulator zip is retried once. A Maestro failure is not retried.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

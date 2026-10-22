@@ -19,7 +19,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible:
       id: quotes-record
-    timeout: 90000
+    timeout: 180000
 - tapOn:
     id: quotes-record
 - extendedWaitUntil:
@@ -50,7 +50,8 @@ appId: com.quotesnap.app
     notVisible:
       id: building-quote
     timeout: 45000
-# The header fills the first screen. The spoken line is the next row.
+# The header fills the first screen. The open editor must show the stub line
+# when the poller writes it — no relaunch.
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
     direction: DOWN
@@ -63,6 +64,38 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
     timeout: 10000
+# Reopen from Quotes. The last line has to sit fully on screen and accept a tap.
+# Share quote stays in the bottom row, so it is visible, but it must not cover
+# the line total.
+- tapOn:
+    id: quote-header-back
+- extendedWaitUntil:
+    visible:
+      id: quote-row
+    timeout: 30000
+- tapOn:
+    id: quote-row
+- scrollUntilVisible:
+    element:
+      id: draft-line-last
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible:
+      id: draft-line-last
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*Kitchen faucet.*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*\\$255\\.00"
+    timeout: 10000
+- tapOn:
+    id: draft-line-last-total
+- assertVisible:
+    id: draft-share
 - takeScreenshot: 10-quote-ready
 - takeScreenshot: 11-lines
 # The stub already places the line in Kitchen. Typing a room name opens the
@@ -89,6 +122,19 @@ appId: com.quotesnap.app
     visible: "Synced"
     timeout: 30000
 - takeScreenshot: 14-synced
+# Totals scroll with the quote and sit at the end of the list, so they cannot
+# be centered. Share quote stays in the slim bottom row.
+- scrollUntilVisible:
+    element:
+      id: quote-totals
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: false
+- extendedWaitUntil:
+    visible: "Share quote"
+    timeout: 10000
+- takeScreenshot: 14b-totals
 - tapOn:
     id: draft-share
 - extendedWaitUntil:
@@ -100,6 +146,12 @@ appId: com.quotesnap.app
 # editable, then confirms the share was cancelled.
 - tapOn: "NOT YET"
 - tapOn: "OK"
+- extendedWaitUntil:
+    visible:
+      id: quote-header-menu
+    timeout: 15000
+- tapOn:
+    id: quote-header-menu
 - extendedWaitUntil:
     visible:
       id: header-logout

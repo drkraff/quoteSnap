@@ -73,11 +73,21 @@ export default function AppLayout(): JSX.Element {
       <Tabs.Screen name="index" options={{ href: tabBarHref('index') }} />
       <Tabs.Screen
         name="draft/[id]"
-        options={{ href: tabBarHref('draft/[id]'), headerTitle: 'New Quote' }}
+        options={{
+          href: tabBarHref('draft/[id]'),
+          headerTitle: 'New Quote',
+          headerTitleAlign: 'left',
+          tabBarStyle: { display: 'none' },
+        }}
       />
       <Tabs.Screen
         name="quote/[id]"
-        options={{ href: tabBarHref('quote/[id]'), headerTitle: 'Quote Details' }}
+        options={{
+          href: tabBarHref('quote/[id]'),
+          headerTitle: 'Quote Details',
+          headerTitleAlign: 'left',
+          tabBarStyle: { display: 'none' },
+        }}
       />
       <Tabs.Screen
         name="voice-record"

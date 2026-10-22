@@ -1,5 +1,4 @@
 import { View, Text, FlatList, StyleSheet } from 'react-native';
-import { StatusBadge } from './status-badge';
 import { formatRelativeDate } from '../../utils/format-relative-date';
 import { formatQuantityLabel, formatUnitPriceLabel, isUnknownUnitPrice } from '../../utils/line-items';
 import { draftPriceFlag, draftPriceSourceLabel } from '../../utils/price-source';
@@ -14,6 +13,7 @@ import {
 } from '../../quotes/client-sentence';
 import { optionBadgeLabel } from '../../quotes/option-groups';
 import { draftListRows, UNGROUPED_ROOM_LABEL } from '../../quotes/rooms';
+import { QuoteLineLayout, QuoteTotalsBlock } from './quote-screen-chrome';
 import { PhotoStrip } from './photo-strip';
 import type { QuotePhoto } from '../../quotes/photos';
 import { photosForLine, photosForQuote, photosForRoom } from '../../quotes/photos';
@@ -87,27 +87,35 @@ export function QuoteDetail({ quote, lineItems }: QuoteDetailProps): JSX.Element
     const optionLabel = optionBadgeLabel(item.optionRole);
     return (
       <View>
-        <View style={[styles.lineItemRow, priceUnknown && styles.lineItemUnknown, item.optionRole === 'alt' && styles.lineItemAlt]}>
-          <View style={styles.lineItemNameColumn}>
-            <Text style={styles.lineItemName} numberOfLines={2}>
-              {item.name}
-            </Text>
-            {optionLabel ? (
-              <Text style={[styles.optionLabel, item.optionRole === 'alt' && styles.optionLabelAlt]}>
-                {optionLabel}
+        <QuoteLineLayout
+          style={[
+            priceUnknown ? styles.lineItemUnknown : null,
+            item.optionRole === 'alt' ? styles.lineItemAlt : null,
+          ]}
+          leading={
+            <View>
+              <Text style={styles.lineItemName} numberOfLines={2}>
+                {item.name}
               </Text>
-            ) : null}
-          </View>
-          <Text style={styles.lineItemQty}>{`x${formatQuantityLabel(item.quantity, item.unit)}`}</Text>
-          <View style={styles.lineItemPriceColumn}>
-            <Text style={[styles.lineItemPrice, priceUnknown && styles.lineItemPriceUnknown]}>
-              {itemTotal}
-            </Text>
-            {sourceLabel ? (
-              <Text style={styles.priceSourceLabel}>{sourceLabel}</Text>
-            ) : null}
-          </View>
-        </View>
+              <Text style={styles.lineItemQty}>{`x${formatQuantityLabel(item.quantity, item.unit)}`}</Text>
+              {optionLabel ? (
+                <Text style={[styles.optionLabel, item.optionRole === 'alt' && styles.optionLabelAlt]}>
+                  {optionLabel}
+                </Text>
+              ) : null}
+            </View>
+          }
+          trailing={
+            <View style={styles.lineItemPriceColumn}>
+              <Text style={[styles.lineItemPrice, priceUnknown && styles.lineItemPriceUnknown]}>
+                {itemTotal}
+              </Text>
+              {sourceLabel ? (
+                <Text style={styles.priceSourceLabel}>{sourceLabel}</Text>
+              ) : null}
+            </View>
+          }
+        />
         {hasPrivateNote(item.privateNote) ? (
           <View style={styles.lineNote}>
             <Text style={styles.internalHint}>{PRIVATE_NOTE_INTERNAL_HINT}</Text>
@@ -123,7 +131,6 @@ export function QuoteDetail({ quote, lineItems }: QuoteDetailProps): JSX.Element
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <StatusBadge status={quote.status} />
         <Text style={styles.phone}>{phone}</Text>
         <Text style={styles.date}>{createdDate}</Text>
         {quote.sentAt && (
@@ -179,22 +186,22 @@ export function QuoteDetail({ quote, lineItems }: QuoteDetailProps): JSX.Element
           const display = lineItems[row.index];
           return display ? renderLineItem(display) : <View />;
         }}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
           <Text style={styles.emptyText}>No items</Text>
         }
         scrollEnabled={false}
       />
 
-      {/* Footer: total */}
-      <View style={styles.footer}>
-        <Text style={styles.totalLabel}>Subtotal {subtotalDisplay}</Text>
-        {vatDisplay != null ? (
-          <Text style={styles.totalLabel}>{taxLabelForCountry(locale.countryCode)} {formatVatPercent(locale.vatPercent)}% {vatDisplay}</Text>
-        ) : null}
-        <Text style={styles.totalLabel}>Total</Text>
-        <Text style={styles.totalAmount}>{totalDisplay}</Text>
-      </View>
+      <QuoteTotalsBlock
+        subtotal={subtotalDisplay}
+        taxLabel={
+          vatDisplay != null
+            ? `${taxLabelForCountry(locale.countryCode)} ${formatVatPercent(locale.vatPercent)}%`
+            : null
+        }
+        taxAmount={vatDisplay}
+        total={totalDisplay}
+      />
     </View>
   );
 }
@@ -258,17 +265,15 @@ const styles = StyleSheet.create({
     fontWeight: typography.label.fontWeight,
     lineHeight: typography.label.lineHeight,
     color: colors.mutedText,
-    marginRight: spacing.sm,
-    minWidth: 32,
-    textAlign: 'center',
+    marginTop: 2,
   },
   lineItemPrice: {
-    fontSize: 20,
+    fontSize: 16,
     fontWeight: '700',
-    lineHeight: 26,
+    lineHeight: 22,
     color: colors.text,
-    minWidth: 72,
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   lineItemPriceColumn: {
     alignItems: 'flex-end',

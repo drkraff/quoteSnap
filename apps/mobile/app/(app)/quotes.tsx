@@ -624,20 +624,22 @@ export default function QuotesScreen(): JSX.Element {
                 <Text style={styles.statsLinkText}>Stats</Text>
               </Pressable>
             </View>
-            <QuotesListModeToggle
-              mode={listMode}
-              onChange={(mode) => {
-                setListMode(mode);
-                if (mode === 'archived') setFollowUpOnly(false);
-              }}
-            />
-            {!showArchived ? (
-              <FollowUpFilterChip
-                selected={followUpMode}
-                count={followUpQuotes.length}
-                onPress={() => setFollowUpOnly((selected) => !selected)}
+            <View style={styles.filters}>
+              <QuotesListModeToggle
+                mode={listMode}
+                onChange={(mode) => {
+                  setListMode(mode);
+                  if (mode === 'archived') setFollowUpOnly(false);
+                }}
               />
-            ) : null}
+              {!showArchived ? (
+                <FollowUpFilterChip
+                  selected={followUpMode}
+                  count={followUpQuotes.length}
+                  onPress={() => setFollowUpOnly((selected) => !selected)}
+                />
+              ) : null}
+            </View>
             {!showArchived && !followUpMode ? (
               <Text style={styles.recentLabel}>Recent</Text>
             ) : null}
@@ -730,6 +732,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  filters: {
+    alignSelf: 'stretch',
   },
   recentLabel: {
     fontSize: typography.label.fontSize,

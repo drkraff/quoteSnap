@@ -122,9 +122,10 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     minHeight: MIN_TOUCH_TARGET,
     marginHorizontal: spacing.md,
+    marginTop: spacing.sm,
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: 8,
