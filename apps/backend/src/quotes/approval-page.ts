@@ -17,6 +17,7 @@ import { quoteVatTotals } from "../money/vat.js";
 import { capitalizeItemName } from "./customer-fields.js";
 import type { CustomerLineItemPayload, CustomerQuotePayload } from "./customer-payload.js";
 import { hashApprovalToken, isApprovalTokenShape } from "./approval-token.js";
+import { APPROVAL_REFERRER_POLICY } from "./approval-security.js";
 import type { SnapshotQueryFn } from "./quote-snapshot.js";
 
 export const APPROVAL_NOT_FOUND_MESSAGE = "This quote could not be found.";
@@ -371,7 +372,7 @@ function htmlDocument(title: string, main: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="${APPROVAL_REFERRER_POLICY}">
 <title>${escapeHtml(title)}</title>
 <style>${PAGE_STYLE}</style>
 </head>

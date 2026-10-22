@@ -5,15 +5,17 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { generateApprovalToken, hashApprovalToken } from "./approval-token.js";
 import { renderNotFoundPage } from "./approval-page.js";
-import { MARK_QUOTE_APPROVED_SQL } from "./approval-page.js";
+import { MARK_QUOTE_APPROVED_SQL, MARK_QUOTE_DECLINED_SQL } from "./approval-page.js";
 import {
   APPROVAL_RATE_LIMIT_MAX,
   APPROVAL_RATE_LIMIT_MESSAGE,
   APPROVAL_RATE_LIMIT_WINDOW_MS,
+  APPROVAL_REFERRER_POLICY,
   APPROVAL_SECURITY_HEADERS,
   createApprovalLimiter,
 } from "./approval-security.js";
 import { createApprovalRouter } from "../routes/approval-router.js";
+import { applyApiHardening } from "../http/api-hardening.js";
 import type { SnapshotQueryFn } from "./quote-snapshot.js";
 
 async function listen(app: express.Express): Promise<{ url: string; close: () => Promise<void> }> {
@@ -39,6 +41,8 @@ describe("approval security headers and rate limit", () => {
     assert.equal(APPROVAL_SECURITY_HEADERS["Cache-Control"], "no-store");
     assert.match(APPROVAL_SECURITY_HEADERS["Content-Security-Policy"], /script-src 'none'/);
     assert.match(APPROVAL_SECURITY_HEADERS["Content-Security-Policy"], /frame-ancestors 'none'/);
+    assert.equal(APPROVAL_SECURITY_HEADERS["Referrer-Policy"], APPROVAL_REFERRER_POLICY);
+    assert.equal(APPROVAL_REFERRER_POLICY, "same-origin");
   });
 
   it("returns the same not-found page for unknown and malformed tokens, with security headers", async () => {
@@ -135,8 +139,12 @@ describe("approval security headers and rate limit", () => {
     }
   });
 
-  it("puts a no-referrer meta on the public HTML so the token is not leaked by the page", () => {
-    assert.match(renderNotFoundPage(), /<meta name="referrer" content="no-referrer">/);
+  it("sets a same-origin referrer policy so the token is not leaked and Origin is sent", () => {
+    assert.match(
+      renderNotFoundPage(),
+      new RegExp(`<meta name="referrer" content="${APPROVAL_REFERRER_POLICY}">`),
+    );
+    assert.equal(renderNotFoundPage().includes("no-referrer"), false);
   });
 
   it("rejects a cross-site approve POST before the decision query", async () => {
@@ -181,8 +189,170 @@ describe("approval security headers and rate limit", () => {
         headers: { origin },
       });
       assert.notEqual(browser.status, 403);
+
+      const opaque = await fetch(`${server.url}/q/${token}/approve`, {
+        method: "POST",
+        headers: { origin: "null" },
+      });
+      assert.equal(opaque.status, 403);
+      const opaqueCrossSite = await fetch(`${server.url}/q/${token}/approve`, {
+        method: "POST",
+        headers: { origin: "null", "sec-fetch-site": "cross-site" },
+      });
+      assert.equal(opaqueCrossSite.status, 403);
+      assert.equal(calls.includes(MARK_QUOTE_APPROVED_SQL), false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("accepts a browser form POST for approve and decline", async () => {
+    const approveToken = generateApprovalToken();
+    const declineToken = generateApprovalToken();
+    const strippedToken = generateApprovalToken();
+    const states = new Map<string, {
+      quoteId: string;
+      status: string;
+      approved_at: Date | null;
+      declined_at: Date | null;
+    }>([
+      [hashApprovalToken(approveToken), {
+        quoteId: "11111111-1111-4111-8111-111111111111",
+        status: "sent",
+        approved_at: null,
+        declined_at: null,
+      }],
+      [hashApprovalToken(declineToken), {
+        quoteId: "22222222-2222-4222-8222-222222222222",
+        status: "sent",
+        approved_at: null,
+        declined_at: null,
+      }],
+      [hashApprovalToken(strippedToken), {
+        quoteId: "33333333-3333-4333-8333-333333333333",
+        status: "sent",
+        approved_at: null,
+        declined_at: null,
+      }],
+    ]);
+    const queryFn: SnapshotQueryFn = async (sql, params = []) => {
+      if (sql.includes("quote_approval_tokens")) {
+        const state = states.get(String(params[0]));
+        if (!state) return { rows: [] };
+        return { rows: [approvalRow(state)] };
+      }
+      if (sql === MARK_QUOTE_APPROVED_SQL || sql === MARK_QUOTE_DECLINED_SQL) {
+        const state = [...states.values()].find((entry) => entry.quoteId === params[0]);
+        if (!state || state.status !== "sent") return { rows: [] };
+        const at = params[1] as Date;
+        if (sql === MARK_QUOTE_APPROVED_SQL) {
+          state.status = "approved";
+          state.approved_at = at;
+          return { rows: [{ approved_at: at }] };
+        }
+        state.status = "declined";
+        state.declined_at = at;
+        return { rows: [{ declined_at: at }] };
+      }
+      throw new Error(`unexpected sql: ${sql}`);
+    };
+    const app = express();
+    applyApiHardening(app);
+    app.use("/q", createApprovalRouter({
+      queryFn,
+      now: () => new Date("2026-10-04T00:00:00.000Z"),
+      limiter: createApprovalLimiter({ max: 20, validate: false }),
+    }));
+    const server = await listen(app);
+    try {
+      const origin = new URL(server.url).origin;
+      const approvePageUrl = `${server.url}/q/${approveToken}`;
+      const approvePage = await fetch(approvePageUrl);
+      const approveHtml = await approvePage.text();
+      assert.equal(approvePage.status, 200);
+      assert.equal(approvePage.headers.get("referrer-policy"), "same-origin");
+      assert.match(approveHtml, /<meta name="referrer" content="same-origin">/);
+      assert.match(approveHtml, new RegExp(`action="/q/${approveToken}/approve"`));
+      assert.match(approveHtml, new RegExp(`action="/q/${approveToken}/decline"`));
+
+      const approved = await postBrowserForm(
+        `${server.url}/q/${approveToken}/approve`,
+        origin,
+        approvePageUrl,
+      );
+      const approvedHtml = await approved.text();
+      assert.equal(approved.status, 200);
+      assert.match(approvedHtml, /You approved this quote/);
+
+      const declinePageUrl = `${server.url}/q/${declineToken}`;
+      const declined = await postBrowserForm(
+        `${server.url}/q/${declineToken}/decline`,
+        origin,
+        declinePageUrl,
+      );
+      const declinedHtml = await declined.text();
+      assert.equal(declined.status, 200);
+      assert.match(declinedHtml, /You declined this quote/);
+      assert.equal(declinedHtml.includes("You approved this quote"), false);
+
+      const stripped = await fetch(`${server.url}/q/${strippedToken}/approve`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: "null",
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-mode": "navigate",
+          "sec-fetch-dest": "document",
+        },
+        body: "",
+      });
+      const strippedHtml = await stripped.text();
+      assert.equal(stripped.status, 200);
+      assert.match(strippedHtml, /You approved this quote/);
     } finally {
       await server.close();
     }
   });
 });
+
+function approvalRow(state: {
+  quoteId: string;
+  status: string;
+  approved_at: Date | null;
+  declined_at: Date | null;
+}): Record<string, unknown> {
+  return {
+    expires_at: new Date("2026-10-07T00:00:00.000Z"),
+    quote_id: state.quoteId,
+    payload: {
+      customerPhone: null,
+      totalCents: 100,
+      clientSentence: null,
+      lineItems: [
+        { name: "Faucet", quantity: 1, unitPriceCents: 100, unit: null, roomName: null },
+      ],
+    },
+    contractor_display_name: "Sam",
+    contractor_trade: "plumbing",
+    status: state.status,
+    approved_at: state.approved_at,
+    declined_at: state.declined_at,
+  };
+}
+
+/** Headers a browser sends for this page's same-origin form under `same-origin` policy. */
+function postBrowserForm(url: string, origin: string, referrer: string): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin,
+      referer: referrer,
+      "sec-fetch-site": "same-origin",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "document",
+      "sec-fetch-user": "?1",
+    },
+    body: "",
+  });
+}

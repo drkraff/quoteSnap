@@ -8,6 +8,10 @@ import {
   generateApprovalToken,
   hashApprovalToken,
   isApprovalTokenShape,
+  LOCAL_PUBLIC_BASE_URL,
+  logMissingPublicBaseUrl,
+  PUBLIC_BASE_URL_MISSING_MSG,
+  PUBLIC_BASE_URL_REQUIRED_ERROR,
   resolvePublicBaseUrl,
   resolveQuoteApprovalTtlMs,
 } from "./approval-token.js";
@@ -65,14 +69,60 @@ describe("resolveQuoteApprovalTtlMs", () => {
 });
 
 describe("resolvePublicBaseUrl", () => {
-  it("defaults to localhost and strips a trailing slash", () => {
-    assert.equal(resolvePublicBaseUrl(undefined), "http://localhost:3000");
-    assert.equal(resolvePublicBaseUrl(" https://quotes.example/ "), "https://quotes.example");
+  it("defaults to localhost outside production and strips a trailing slash", () => {
+    assert.equal(resolvePublicBaseUrl(undefined, "development"), LOCAL_PUBLIC_BASE_URL);
+    assert.equal(resolvePublicBaseUrl(undefined, "test"), LOCAL_PUBLIC_BASE_URL);
+    assert.equal(resolvePublicBaseUrl("", "development"), LOCAL_PUBLIC_BASE_URL);
+    assert.equal(resolvePublicBaseUrl("   ", undefined), LOCAL_PUBLIC_BASE_URL);
+    assert.equal(
+      resolvePublicBaseUrl(" https://quotes.example/ ", "production"),
+      "https://quotes.example",
+    );
     const token = generateApprovalToken();
     assert.equal(
       buildApprovalUrl("https://quotes.example/", token),
       `https://quotes.example/q/${token}`,
     );
+  });
+
+  it("throws in production when PUBLIC_BASE_URL is unset instead of using localhost", () => {
+    assert.throws(
+      () => resolvePublicBaseUrl(undefined, "production"),
+      new RegExp(PUBLIC_BASE_URL_REQUIRED_ERROR),
+    );
+    assert.throws(
+      () => resolvePublicBaseUrl("  ", "production"),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal(err.message, PUBLIC_BASE_URL_REQUIRED_ERROR);
+        assert.equal(err.message.includes("localhost"), false);
+        return true;
+      },
+    );
+  });
+});
+
+describe("logMissingPublicBaseUrl", () => {
+  it("logs an error at startup only when production has no PUBLIC_BASE_URL", () => {
+    const lines: Array<{ level: string; msg: string; error: string }> = [];
+    const write = (level: "error", fields: { msg: string; error: string }) => {
+      lines.push({ level, msg: fields.msg, error: fields.error });
+    };
+    logMissingPublicBaseUrl({ NODE_ENV: "production" }, write);
+    logMissingPublicBaseUrl({ NODE_ENV: "production", PUBLIC_BASE_URL: "  " }, write);
+    logMissingPublicBaseUrl(
+      { NODE_ENV: "production", PUBLIC_BASE_URL: "https://quotes.example" },
+      write,
+    );
+    logMissingPublicBaseUrl({ NODE_ENV: "development" }, write);
+    logMissingPublicBaseUrl({}, write);
+    assert.equal(lines.length, 2);
+    assert.deepEqual(lines[0], {
+      level: "error",
+      msg: PUBLIC_BASE_URL_MISSING_MSG,
+      error: PUBLIC_BASE_URL_REQUIRED_ERROR,
+    });
+    assert.equal(lines[1]?.msg, PUBLIC_BASE_URL_MISSING_MSG);
   });
 });
 

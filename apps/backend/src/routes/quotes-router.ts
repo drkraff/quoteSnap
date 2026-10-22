@@ -236,6 +236,9 @@ export function createQuotesRouter(deps: QuotesRouterDeps): Router {
         return;
       }
       const contractorId = req.contractor!.contractorId;
+      // Resolve before the transaction so a missing production origin
+      // never starts a snapshot write or returns a localhost link.
+      const publicBaseUrl = resolvePublicBaseUrl(process.env["PUBLIC_BASE_URL"]);
       const outcome = await deps.withTransaction((txQuery) =>
         sendQuoteForApproval(txQuery, {
           quoteId: id,
@@ -243,7 +246,7 @@ export function createQuotesRouter(deps: QuotesRouterDeps): Router {
           body: req.body,
           sender: sender.sender,
           now: new Date(),
-          publicBaseUrl: resolvePublicBaseUrl(process.env["PUBLIC_BASE_URL"]),
+          publicBaseUrl,
           ttlMs: resolveQuoteApprovalTtlMs(process.env["QUOTE_APPROVAL_TTL_MS"]),
         }),
       );
