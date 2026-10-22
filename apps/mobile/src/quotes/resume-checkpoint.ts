@@ -9,7 +9,11 @@
  *
  * Gap this table fills: there is no "you were on this screen" pointer, and a
  * live expo-av take still lives in cache until Stop. We persist a single
- * local checkpoint while recording or while the draft editor is focused.
+ * local checkpoint while a take is in progress. A draft checkpoint is marked
+ * only while the editor is focused and the app is still active. Home, the
+ * app switcher, and swipe-away deliver background or inactive and clear that
+ * mark — the draft is already in SQLite (REVIEW-05). A crash or kill that
+ * never runs the clear leaves the mark, and the next launch prompts.
  * expo-av does not expose a custom output path, so in-progress audio is not
  * copied into SQLite; Resume reopens the recorder.
  */
@@ -86,6 +90,45 @@ export function canResumeDraftQuote(quote: ResumeQuoteSnapshot | null | undefine
   if (!quote) return false;
   if (quote.isArchived === true) return false;
   return quote.status === 'draft_local' || quote.status === 'ai_failed';
+}
+
+export type DraftResumeCheckpointPlan = 'clear' | 'mark' | 'keep';
+
+/**
+ * A normal close leaves the foreground before the process is gone.
+ * `background` (home) and `inactive` (app switcher, then swipe-away) clear
+ * the draft mark. Coming back marks it again so a later crash still prompts.
+ * `unknown` and any kill that never delivers a transition keep the row.
+ */
+export function draftResumeCheckpointPlan(appState: string): DraftResumeCheckpointPlan {
+  if (appState === 'background' || appState === 'inactive') return 'clear';
+  if (appState === 'active') return 'mark';
+  return 'keep';
+}
+
+/** A background clear that started before the editor was re-armed must not land. */
+export function draftResumeWriteIsCurrent(
+  writeGeneration: number,
+  latestGeneration: number,
+): boolean {
+  return writeGeneration === latestGeneration;
+}
+
+/**
+ * What the draft screen's checkpoint row should be after `plan`.
+ * Clearing drops a draft mark only. A voice take is left alone.
+ */
+export function checkpointAfterDraftResumePlan(input: {
+  plan: DraftResumeCheckpointPlan;
+  checkpoint: ResumeCheckpointFields | null;
+  mark: ResumeCheckpointFields | null;
+}): ResumeCheckpointFields | null {
+  if (input.plan === 'clear') {
+    if (input.checkpoint?.kind === RESUME_KIND_DRAFT) return null;
+    return input.checkpoint;
+  }
+  if (input.plan === 'mark') return input.mark;
+  return input.checkpoint;
 }
 
 /**
