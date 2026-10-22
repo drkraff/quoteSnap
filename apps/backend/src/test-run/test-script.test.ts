@@ -47,14 +47,16 @@ async function nodeGlob(pattern: string): Promise<string[]> {
 }
 
 describe("backend test globs", () => {
-  it("quotes globs that include every nested test file and pins Node 22", async () => {
+  it("quotes globs that include every nested test file and pins Node 22.23.4", async () => {
     const pkg = JSON.parse(readFileSync(path.join(backendRoot, "package.json"), "utf8")) as PackageJson;
     const rootPkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as PackageJson;
     const nvmrc = readFileSync(path.join(repoRoot, ".nvmrc"), "utf8").trim();
+    const nodeVersionFile = readFileSync(path.join(repoRoot, ".node-version"), "utf8").trim();
 
-    assert.equal(nvmrc, "22");
-    assert.equal(pkg.engines?.node, ">=22 <23");
-    assert.equal(rootPkg.engines?.node, ">=22 <23");
+    assert.equal(nvmrc, "22.23.4");
+    assert.equal(nodeVersionFile, "22.23.4");
+    assert.equal(pkg.engines?.node, ">=22.23.4 <23");
+    assert.equal(rootPkg.engines?.node, ">=22.23.4 <23");
     assert.equal(process.versions.node.split(".")[0], "22");
 
     const unitScript = pkg.scripts?.test ?? "";
