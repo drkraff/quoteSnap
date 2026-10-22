@@ -1771,6 +1771,7 @@ function DraftScreen(): JSX.Element {
           disabled={sharing}
         />
         <TextAction
+          testID="draft-send"
           label="Send Quote"
           accessibilityLabel="Send quote to customer"
           onPress={() => { void handleSendPress(); }}

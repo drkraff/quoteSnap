@@ -34,8 +34,9 @@ Useful flags:
 npm run android:e2e -- --build-only        # prebuild and assembleDebug, then stop
 npm run android:e2e -- --assume-emulator   # CI already booted the emulator
 npm run android:e2e -- --skip-build        # reinstall the existing debug APK
-# 720x1480 at 320dpi is 360x740 dp, the same logical size as 1080x2220 at 480dpi.
-# The higher pixel grid is unstable under software rendering. CI keeps Pixel 6.
+# 720x1480 at 320dpi is 360x740 dp, the same logical size as a Galaxy S8+
+# (1080x2220 at 480dpi). The higher pixel grid is unstable under software
+# rendering. CI runs this size as the galaxy-s8-plus matrix entry, beside Pixel 6.
 ANDROID_E2E_LCD_WIDTH=720 ANDROID_E2E_LCD_HEIGHT=1480 ANDROID_E2E_LCD_DENSITY=320 npm run android:e2e
 node e2e/android/mock-api.mjs --self-test  # stub only, no emulator
 ```
@@ -53,13 +54,20 @@ The sample wav is a short tone, not a spoken quote. The emulator recording can b
 | Flow | What it checks |
 | --- | --- |
 | `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list |
-| `e2e/android/flows/02-voice-quote.yaml` | Record, stay on the building draft until the stub lands, reopen that quote from Quotes, and require the last line (**Kitchen faucet**) fully on screen with its total tappable above the slim Share quote row. Then **Move to: Kitchen**, **Synced**, in-scroll totals, and the share sheet. Log out is in the header menu. |
+| `e2e/android/flows/02-voice-quote.yaml` | Record, stay on the building draft until the stub lands, reopen that quote from Quotes, and require the last line (**Kitchen faucet**) fully on screen with its total tappable above the slim Share quote row. Then **Move to: Kitchen**, **Synced**, in-scroll totals with **Send Quote** still on screen, and the share sheet. Log out is in the header menu. The flow does not tap Send. |
 | `e2e/android/flows/03-login.yaml` | Cold login as the same contractor and the synced quote is back |
 
-Screenshots are named `01-login` through `17-logged-in-quote`, plus `14b-totals` (totals in the scroll, Share quote in the bottom row).
+Screenshots are named `01-login` through `17-logged-in-quote`, plus `14b-totals` (totals in the scroll, Share quote and Send Quote in the bottom row).
 
 ## GitHub Actions
 
-[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user, uses `reactivecircus/android-emulator-runner` with a Pixel 6 profile, and uploads `artifacts/android-e2e` as the `android-e2e-screenshots` artifact. The action's default AVD is 320×640. A truncated emulator zip is retried once. A Maestro failure is not retried.
+[`.github/workflows/android-e2e.yml`](../.github/workflows/android-e2e.yml) runs on **workflow_dispatch** or when a pull request gets the **android-e2e** label. It opens `/dev/kvm` for the runner user and uses `reactivecircus/android-emulator-runner`. Two matrix entries run in parallel, so the small phone does not add a second boot onto the Pixel 6 job:
+
+| Entry | Logical size | What is different |
+| --- | --- | --- |
+| `pixel-6` | Pixel 6 (about 411×914 dp) | Hardware profile `pixel_6`. Artifact `android-e2e-screenshots-pixel-6`. |
+| `galaxy-s8-plus` | **360×740 dp** | Same system image, LCD **720×1480 at 320 dpi** (a Galaxy S8+ is 1080×2220 at 480 dpi). The voice flow scrolls the draft totals fully into view and requires **Send Quote** (`draft-send`) on screen with them. Artifact `android-e2e-screenshots-galaxy-s8-plus`. |
+
+The action's default AVD is 320×640, which is why the profile is set explicitly. A truncated emulator zip is retried once. A Maestro failure is not retried. `bash scripts/android-e2e-avd-skin.sh --self-test` checks the LCD config rewrite without an emulator.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.

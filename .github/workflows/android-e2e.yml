@@ -1,5 +1,6 @@
 # Opt-in Android emulator proof. Not part of ci.yml and not a required check.
 # Run it from the Actions tab, or add the android-e2e label to a pull request.
+# Two profiles run in parallel: Pixel 6, and a 360x740 dp phone (Galaxy S8+).
 name: Android emulator
 
 on:
@@ -17,9 +18,31 @@ permissions:
 
 jobs:
   emulator:
+    name: emulator (${{ matrix.name }})
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'android-e2e'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pixel-6
+            profile: pixel_6
+            force_avd: 'true'
+            pre_script: ''
+            lcd_width: ''
+            lcd_height: ''
+            lcd_density: ''
+          # 720x1480 at 320 dpi is 360x740 dp, the same logical size as a
+          # Galaxy S8+ (1080x2220 at 480 dpi). The taller Pixel 6 hid the
+          # draft totals bug this profile is here to catch.
+          - name: galaxy-s8-plus
+            profile: pixel_6
+            force_avd: 'false'
+            pre_script: bash scripts/android-e2e-avd-skin.sh
+            lcd_width: '720'
+            lcd_height: '1480'
+            lcd_density: '320'
     steps:
       - uses: actions/checkout@v4
 
@@ -80,11 +103,19 @@ jobs:
         id: emulator
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_E2E_AVD: test
+          ANDROID_E2E_LCD_WIDTH: ${{ matrix.lcd_width }}
+          ANDROID_E2E_LCD_HEIGHT: ${{ matrix.lcd_height }}
+          ANDROID_E2E_LCD_DENSITY: ${{ matrix.lcd_density }}
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
+          avd-name: test
+          force-avd-creation: ${{ matrix.force_avd }}
+          pre-emulator-launch-script: ${{ matrix.pre_script }}
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600
@@ -107,11 +138,19 @@ jobs:
         id: retry
         if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started != 'true'
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_E2E_AVD: test
+          ANDROID_E2E_LCD_WIDTH: ${{ matrix.lcd_width }}
+          ANDROID_E2E_LCD_HEIGHT: ${{ matrix.lcd_height }}
+          ANDROID_E2E_LCD_DENSITY: ${{ matrix.lcd_density }}
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
+          avd-name: test
+          force-avd-creation: ${{ matrix.force_avd }}
+          pre-emulator-launch-script: ${{ matrix.pre_script }}
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600
@@ -130,6 +169,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-e2e-screenshots
+          name: android-e2e-screenshots-${{ matrix.name }}
           path: artifacts/android-e2e/**
           if-no-files-found: warn

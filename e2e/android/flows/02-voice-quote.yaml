@@ -123,7 +123,9 @@ appId: com.quotesnap.app
     timeout: 30000
 - takeScreenshot: 14-synced
 # Totals scroll with the quote and sit at the end of the list, so they cannot
-# be centered. Share quote stays in the slim bottom row.
+# be centered. On a 360x740 dp phone (Galaxy S8+) the old footer covered them.
+# Share quote and Send Quote stay in the slim bottom row, on screen together
+# with the totals. The flow does not tap Send.
 - scrollUntilVisible:
     element:
       id: quote-totals
@@ -131,6 +133,10 @@ appId: com.quotesnap.app
     timeout: 20000
     visibilityPercentage: 100
     centerElement: false
+- assertVisible:
+    id: quote-totals
+- assertVisible:
+    id: draft-send
 - extendedWaitUntil:
     visible: "Share quote"
     timeout: 10000
