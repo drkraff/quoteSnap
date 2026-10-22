@@ -109,9 +109,13 @@ describe("index boot wiring", () => {
     assert.match(source, /mountHealth\(/);
     assert.match(source, /probeDatabase\(/);
     assert.match(source, /runBootOrExit\(/);
+    assert.match(source, /logMissingPublicBaseUrl\(/);
     const start = source.slice(source.indexOf("async function startServer"));
+    const baseUrlAt = start.indexOf("logMissingPublicBaseUrl(");
     const listenAt = start.indexOf("app.listen(");
     const installAt = start.indexOf("installGracefulShutdown(");
+    assert.ok(baseUrlAt >= 0);
+    assert.ok(listenAt > baseUrlAt);
     assert.ok(listenAt >= 0);
     assert.ok(installAt > listenAt);
     assert.equal(source.includes("DATABASE_URL"), false);

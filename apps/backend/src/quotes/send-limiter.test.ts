@@ -166,6 +166,60 @@ describe("POST /quotes/:id/send wiring", () => {
     }
   });
 
+  it("does not start a send or return a localhost link when production has no PUBLIC_BASE_URL", async () => {
+    const previousNode = process.env["NODE_ENV"];
+    const previousBase = process.env["PUBLIC_BASE_URL"];
+    const previousSms = process.env["SMS_SENDER"];
+    process.env["NODE_ENV"] = "production";
+    delete process.env["PUBLIC_BASE_URL"];
+    process.env["SMS_SENDER"] = "dry-run";
+    let started = false;
+    const app = express();
+    app.use(express.json());
+    app.use(
+      "/quotes",
+      createQuotesRouter({
+        authenticate: (req, _res, next) => {
+          req.contractor = {
+            contractorId: CONTRACTOR_A,
+            email: null,
+            phone: null,
+          };
+          next();
+        },
+        sendLimiter: createSendLimiter({ max: 5, validate: false }),
+        query: async () => {
+          throw new Error("send query should not run");
+        },
+        withTransaction: async () => {
+          started = true;
+          throw new Error("send transaction should not start");
+        },
+      }),
+    );
+    const server = await listen(app);
+    try {
+      const response = await fetch(`${server.url}/quotes/${QUOTE_ID}/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ customerPhone: "+1 555 0100" }),
+      });
+      const body = await response.text();
+      assert.equal(response.status, 500);
+      assert.equal(body.includes("localhost"), false);
+      assert.equal(body.includes("PUBLIC_BASE_URL"), false);
+      assert.equal(started, false);
+    } finally {
+      if (previousNode === undefined) delete process.env["NODE_ENV"];
+      else process.env["NODE_ENV"] = previousNode;
+      if (previousBase === undefined) delete process.env["PUBLIC_BASE_URL"];
+      else process.env["PUBLIC_BASE_URL"] = previousBase;
+      if (previousSms === undefined) delete process.env["SMS_SENDER"];
+      else process.env["SMS_SENDER"] = previousSms;
+      await server.close();
+    }
+  });
+
   it("mounts the limiter on the send route after authenticate", () => {
     const source = readFileSync(path.join(here, "../routes/quotes-router.ts"), "utf8");
     const sendAt = source.indexOf('"/:id/send"');

@@ -21,6 +21,7 @@ import { mountHealth } from "./http/health.js";
 import { probeDatabase } from "./http/ready.js";
 import { assertBootEnv } from "./env/boot-env.js";
 import { logOptionalFeatureWarning } from "./env/optional-features.js";
+import { logMissingPublicBaseUrl } from "./quotes/approval-token.js";
 
 const app = express();
 const PORT = process.env["PORT"] ? parseInt(process.env["PORT"], 10) : 3000;
@@ -74,6 +75,7 @@ async function startServer(): Promise<void> {
       },
       warnOptional: () => {
         logOptionalFeatureWarning(process.env, log);
+        logMissingPublicBaseUrl(process.env, log);
       },
       initBoss: () => initBoss(),
       listen: () => {

@@ -41,11 +41,58 @@ export function isApprovalTokenShape(token: string): boolean {
   return APPROVAL_TOKEN_RE.test(token);
 }
 
-export function resolvePublicBaseUrl(envValue: string | undefined): string {
+/** Local links only. Production must set PUBLIC_BASE_URL. */
+export const LOCAL_PUBLIC_BASE_URL = "http://localhost:3000";
+
+export const PUBLIC_BASE_URL_REQUIRED_ERROR =
+  "PUBLIC_BASE_URL must be set in production";
+
+export const PUBLIC_BASE_URL_MISSING_MSG = "public_base_url_missing";
+
+/**
+ * Production with no public origin. Outside production this is null so
+ * local send can still use {@link LOCAL_PUBLIC_BASE_URL}.
+ */
+export function publicBaseUrlConfigError(
+  envValue: string | undefined,
+  nodeEnv: string | undefined,
+): string | null {
+  if (nodeEnv !== "production") return null;
+  if (envValue !== undefined && envValue.trim() !== "") return null;
+  return PUBLIC_BASE_URL_REQUIRED_ERROR;
+}
+
+/**
+ * Absolute origin for `/q/<token>`. Blank is unset. Production throws
+ * instead of building `http://localhost:3000` links a customer cannot open.
+ * Development and tests keep that localhost default.
+ */
+export function resolvePublicBaseUrl(
+  envValue: string | undefined,
+  nodeEnv: string | undefined = process.env["NODE_ENV"],
+): string {
+  const error = publicBaseUrlConfigError(envValue, nodeEnv);
+  if (error) {
+    throw new Error(error);
+  }
   if (envValue === undefined || envValue.trim() === "") {
-    return "http://localhost:3000";
+    return LOCAL_PUBLIC_BASE_URL;
   }
   return envValue.trim().replace(/\/+$/, "");
+}
+
+/**
+ * One error line at startup when production would otherwise copy localhost
+ * approval links. Does not exit: auth and quotes still boot. Send refuses
+ * the localhost fallback on its own.
+ */
+export function logMissingPublicBaseUrl(
+  env: NodeJS.ProcessEnv,
+  write: (level: "error", fields: { msg: string; error: string }) => void,
+): void {
+  const error = publicBaseUrlConfigError(env["PUBLIC_BASE_URL"], env["NODE_ENV"]);
+  if (!error) return;
+  write("error", { msg: PUBLIC_BASE_URL_MISSING_MSG, error });
 }
 
 export function buildApprovalUrl(publicBaseUrl: string, rawToken: string): string {

@@ -65,6 +65,12 @@ cd apps/backend && node dist/db/migrate.js
 
 `DATABASE_URL` must be a `postgres://` or `postgresql://` URL with a host, or a keyword string with `host=` / `hostaddr=` (Railway Postgres plugin). Missing, blank, and invalid values throw before the pool is used and before listen. The error text does not include the URL. Optional voice and R2 keys still only warn; they do not block boot.
 
+## Approval links
+
+`PUBLIC_BASE_URL` must be set on the production API to the public origin customers open, such as `https://<your-railway-host>`. No path. A trailing slash is optional. `POST /quotes/:id/send` builds `<that-origin>/q/<token>` from it.
+
+When `NODE_ENV` is `production` and `PUBLIC_BASE_URL` is unset or blank, startup logs one error line `public_base_url_missing`. Send then refuses to build an `http://localhost:3000` link. The process still listens so auth and quotes stay up. Local development and tests still use `http://localhost:3000` when the variable is unset. Do not commit the production value.
+
 ## Voice provider
 
 Voice stays off until the R2 keys are set and the selected provider has its key. `VOICE_PROVIDER` is `xai` or `openai`. When it is unset, xAI is used if `XAI_API_KEY` is set, and OpenAI otherwise.
