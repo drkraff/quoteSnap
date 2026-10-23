@@ -1,6 +1,8 @@
 import {
   VOICE_UPLOAD_RETRY_BODY,
   VOICE_UPLOAD_RETRY_LABEL,
+  parseVoiceAutoStart,
+  shouldAutoStartVoiceRecording,
   shouldClearVoiceCheckpointOnLeave,
   shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
@@ -47,5 +49,32 @@ describe('shouldClearVoiceCheckpointOnLeave', () => {
   it('keeps the checkpoint after a failed queue write so the take can be resumed', () => {
     expect(shouldClearVoiceCheckpointOnLeave(true)).toBe(false);
     expect(shouldClearVoiceCheckpointOnLeave(false)).toBe(true);
+  });
+});
+
+describe('shouldAutoStartVoiceRecording', () => {
+  const ready = {
+    start: '1',
+    reuseQuoteId: '',
+    pendingUpload: false,
+    phase: 'idle' as const,
+    alreadyAttempted: false,
+  };
+
+  it('starts once when Quotes opens the recorder with start=1', () => {
+    expect(parseVoiceAutoStart('1')).toBe(true);
+    expect(parseVoiceAutoStart(['1'])).toBe(true);
+    expect(parseVoiceAutoStart(undefined)).toBe(false);
+    expect(parseVoiceAutoStart('true')).toBe(false);
+    expect(shouldAutoStartVoiceRecording(ready)).toBe(true);
+  });
+
+  it('leaves Record again and a saved retry on the manual mic', () => {
+    expect(shouldAutoStartVoiceRecording({ ...ready, start: undefined })).toBe(false);
+    expect(shouldAutoStartVoiceRecording({ ...ready, reuseQuoteId: 'q-1' })).toBe(false);
+    expect(shouldAutoStartVoiceRecording({ ...ready, pendingUpload: true })).toBe(false);
+    expect(shouldAutoStartVoiceRecording({ ...ready, phase: 'recording' })).toBe(false);
+    expect(shouldAutoStartVoiceRecording({ ...ready, phase: 'stopped' })).toBe(false);
+    expect(shouldAutoStartVoiceRecording({ ...ready, alreadyAttempted: true })).toBe(false);
   });
 });

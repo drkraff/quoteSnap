@@ -6,7 +6,7 @@ interface QuotesEmptyStateProps {
   archived?: boolean;
 }
 
-/** Quote history empty list. Voice/manual FABs on the screen are the CTAs. */
+/** Quote history empty list. Record a quote and Type a quote sit on the screen. */
 export function QuotesEmptyState({ archived = false }: QuotesEmptyStateProps): JSX.Element {
   const { heading, body } = quotesEmptyCopy(archived ? 'archived' : 'active');
   return (

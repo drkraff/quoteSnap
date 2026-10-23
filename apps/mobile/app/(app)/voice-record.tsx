@@ -40,6 +40,7 @@ import {
   shouldClearVoiceCheckpointOnLeave,
   shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
+  shouldAutoStartVoiceRecording,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
 } from '../../src/quotes/voice-recording-session';
@@ -64,10 +65,16 @@ function formatDuration(seconds: number): string {
 export default function VoiceRecordScreen(): JSX.Element {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { quoteId: reuseQuoteId } = useLocalSearchParams<{ quoteId?: string }>();
+  const { quoteId: reuseQuoteId, start: startParam } = useLocalSearchParams<{
+    quoteId?: string;
+    start?: string;
+  }>();
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [durationSeconds, setDurationSeconds] = useState(0);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const startLockRef = useRef(false);
+  const autoStartAttemptedRef = useRef(false);
+  const visitRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stoppingRef = useRef(false);
   const pendingUploadRef = useRef<{ quoteId: string; filePath: string } | null>(null);
@@ -89,8 +96,10 @@ export default function VoiceRecordScreen(): JSX.Element {
 
   useFocusEffect(
     useCallback(() => {
-      setRecordingState('idle');
-      setDurationSeconds(0);
+      if (!recordingRef.current && !startLockRef.current) {
+        setRecordingState('idle');
+        setDurationSeconds(0);
+      }
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
       let cancelled = false;
@@ -125,6 +134,9 @@ export default function VoiceRecordScreen(): JSX.Element {
       }
       return () => {
         cancelled = true;
+        visitRef.current += 1;
+        autoStartAttemptedRef.current = false;
+        startLockRef.current = false;
         if (intervalRef.current) {
           clearInterval(intervalRef.current);
           intervalRef.current = null;
@@ -150,9 +162,14 @@ export default function VoiceRecordScreen(): JSX.Element {
   );
 
   const handleStartRecording = useCallback(async () => {
+    if (startLockRef.current || recordingRef.current) return;
+    const visit = visitRef.current;
+    startLockRef.current = true;
     try {
       const { granted } = await Audio.requestPermissionsAsync();
+      if (visit !== visitRef.current) return;
       if (!granted) {
+        startLockRef.current = false;
         Alert.alert(
           MIC_PERMISSION_TITLE,
           MIC_PERMISSION_BODY,
@@ -172,6 +189,14 @@ export default function VoiceRecordScreen(): JSX.Element {
       const { recording } = await Audio.Recording.createAsync(
         Audio.RecordingOptionsPresets.HIGH_QUALITY,
       );
+
+      if (visit !== visitRef.current) {
+        startLockRef.current = false;
+        await recording.stopAndUnloadAsync().catch(() => {
+          // Left the screen before the take attached.
+        });
+        return;
+      }
 
       keepVoiceCheckpointRef.current = false;
       recordingRef.current = recording;
@@ -193,9 +218,30 @@ export default function VoiceRecordScreen(): JSX.Element {
         // FAIL-07 must not block or Alert during a take.
       });
     } catch {
+      if (visit !== visitRef.current) return;
+      startLockRef.current = false;
       Alert.alert('Recording Error', 'Failed to start recording. Please try again.');
     }
   }, [reuseQuoteId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        !shouldAutoStartVoiceRecording({
+          start: startParam,
+          reuseQuoteId: parseReuseQuoteId(reuseQuoteId),
+          pendingUpload: pendingUploadRef.current != null,
+          phase: 'idle',
+          alreadyAttempted: autoStartAttemptedRef.current,
+        })
+      ) {
+        return undefined;
+      }
+      autoStartAttemptedRef.current = true;
+      void handleStartRecording();
+      return undefined;
+    }, [handleStartRecording, reuseQuoteId, startParam]),
+  );
 
   const handleStopRecording = useCallback(async () => {
     if (stoppingRef.current) return;
@@ -203,6 +249,7 @@ export default function VoiceRecordScreen(): JSX.Element {
     if (!recording) return;
     stoppingRef.current = true;
     recordingRef.current = null;
+    startLockRef.current = false;
 
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
