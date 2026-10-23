@@ -235,8 +235,10 @@ describe("voiceLineNeedsRateCard", () => {
     );
   });
 
-  it("looks up only when unit is a canonical catalog unit", () => {
+  it("looks up canonical units and spoken aliases, not unknown units", () => {
     assert.equal(voiceLineNeedsRateCard(line()), true);
+    assert.equal(voiceLineNeedsRateCard(line({ unit: "feet" })), true);
+    assert.equal(voiceLineNeedsRateCard(line({ unit: "hr" })), true);
     assert.equal(voiceLineNeedsRateCard(line({ unit: null })), false);
     assert.equal(voiceLineNeedsRateCard(line({ unit: "linear_ft" })), false);
   });
@@ -379,7 +381,7 @@ describe("attachVoiceLinePrices", () => {
 });
 
 describe("lookupExactRateCardCents", () => {
-  it("returns learned cents on an exact name+unit+trade hit and null on miss", async () => {
+  it("returns learned cents on an exact or singular/plural name and null on a real miss", async () => {
     const row: RateCardRow = {
       id: "11111111-1111-4111-8111-111111111111",
       contractor_id: CONTRACTOR_ID,
@@ -430,6 +432,15 @@ describe("lookupExactRateCardCents", () => {
       await lookupExactRateCardCents(queryFn, {
         contractorId: CONTRACTOR_ID,
         name: "Laminate cabinet",
+        unit: "foot",
+        trade: "plumbing",
+      }),
+      180000,
+    );
+    assert.equal(
+      await lookupExactRateCardCents(queryFn, {
+        contractorId: CONTRACTOR_ID,
+        name: "Granite slab",
         unit: "foot",
         trade: "plumbing",
       }),
@@ -532,6 +543,9 @@ describe("ensureLaborLineFromSpokenHours / parseSpokenHours", () => {
     assert.equal(added[1]?.spokenUnitPriceCents, null);
     assert.equal(added[1]?.spokenMaterialCostCents, null);
     assert.equal(isLaborVoiceLine(added[1]!), true);
+    assert.equal(isLaborVoiceLine(line({ unit: "hours" })), true);
+    assert.equal(isLaborVoiceLine(line({ unit: "hr" })), true);
+    assert.equal(isLaborVoiceLine(line({ unit: "ft" })), false);
   });
 
   it("does not duplicate when an hour-unit line already exists", () => {

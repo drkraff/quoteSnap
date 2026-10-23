@@ -1,10 +1,10 @@
-import { parseCatalogUnit } from "../catalog/units.js";
 import {
   isStorableHours,
   isStorableNonNegativeCents,
   isStorableQuantity,
 } from "../quotes/integer-money.js";
 import { lookupRateCardEntry, type RateCardQueryFn } from "../rate-card/upsert.js";
+import { canonicalVoiceUnit, rateCardNameLookupKeys } from "../rate-card/voice-match.js";
 import type { BuiltVoiceLine, PriceSource, ValidatedLineItem } from "./voice-validation.js";
 
 export type RateCardCentsLookup = (args: {
@@ -63,7 +63,7 @@ export function parseSpokenHours(value: unknown): number | null {
 
 /** Labor is an hour-unit line. Material cost × markup is never applied to hour lines. */
 export function isLaborVoiceLine(line: { unit: string | null }): boolean {
-  return parseCatalogUnit(line.unit) === "hour";
+  return canonicalVoiceUnit(line.unit) === "hour";
 }
 
 /**
@@ -145,22 +145,32 @@ export function voiceLineNeedsRateCard(line: BuiltVoiceLine): boolean {
   if (line.catalogItemId && isPositiveCents(line.catalogUnitPriceCents)) {
     return false;
   }
-  return parseCatalogUnit(line.unit) !== null;
+  return canonicalVoiceUnit(line.unit) !== null;
 }
 
+/**
+ * Learned cents for a spoken line. The stored rate-card key stays exact.
+ * The spoken unit is folded to the catalog unit (Foot, feet, ft, ').
+ * The spoken name is tried as said, then as the other singular/plural
+ * ("socket" / "sockets"), trade first and then the blank trade key.
+ */
 export async function lookupExactRateCardCents(
   queryFn: RateCardQueryFn,
   args: { contractorId: string; name: string; unit: string; trade: string | null },
 ): Promise<number | null> {
-  const unit = parseCatalogUnit(args.unit);
+  const unit = canonicalVoiceUnit(args.unit);
   if (!unit) {
     return null;
   }
+  const names = rateCardNameLookupKeys(args.name);
+  if (names.length === 0) {
+    return null;
+  }
 
-  const tryLookup = async (trade: string | null): Promise<number | null> => {
+  const tryLookup = async (name: string, trade: string | null): Promise<number | null> => {
     const outcome = await lookupRateCardEntry(queryFn, {
       contractorId: args.contractorId,
-      query: trade ? { name: args.name, unit, trade } : { name: args.name, unit },
+      query: trade ? { name, unit, trade } : { name, unit },
     });
     if (outcome.status !== 200 || outcome.json.entry == null) {
       return null;
@@ -169,12 +179,15 @@ export async function lookupExactRateCardCents(
     return isPositiveCents(cents) ? cents : null;
   };
 
-  const withTrade = await tryLookup(args.trade);
-  if (withTrade != null) {
-    return withTrade;
+  for (const name of names) {
+    const hit = await tryLookup(name, args.trade);
+    if (hit != null) return hit;
   }
   if (args.trade) {
-    return tryLookup(null);
+    for (const name of names) {
+      const hit = await tryLookup(name, null);
+      if (hit != null) return hit;
+    }
   }
   return null;
 }

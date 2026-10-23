@@ -1,5 +1,6 @@
 import { parseCatalogUnit, type CatalogUnit } from "../catalog/units.js";
 import { displayRateCardName } from "../rate-card/normalize.js";
+import { canonicalVoiceUnit } from "../rate-card/voice-match.js";
 import {
   isStorableHours,
   isStorableNonNegativeCents,
@@ -204,7 +205,7 @@ export function buildVoiceLineItems(
     }
 
     const catalogUnit = catalogItem ? parseCatalogUnit(catalogItem.unit) : null;
-    const spokenUnit = parseCatalogUnit(item.unit);
+    const spokenUnit = canonicalVoiceUnit(item.unit);
     const unit = resolveVoiceUnit(spokenUnit, catalogUnit, linearFeet);
 
     lines.push({
