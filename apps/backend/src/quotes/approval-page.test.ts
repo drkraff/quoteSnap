@@ -268,12 +268,14 @@ describe("decideApproval", () => {
     assert.equal(approved.decidedAt, "4 Oct 2026, 23:04 UTC");
     assert.equal(db.row().status, "approved");
     assert.equal(db.row().approved_at?.toISOString(), NOW.toISOString());
-    const approvedHtml = (await approvalHttpResult({
+    const repeat = await approvalHttpResult({
       token,
       action: "decline",
       queryFn: db.queryFn,
       now: new Date("2026-10-05T01:00:00.000Z"),
-    })).html;
+    });
+    assert.equal(repeat.status, 409);
+    const approvedHtml = repeat.html;
     assert.match(approvedHtml, /You approved this quote\./);
     assert.match(approvedHtml, /4 Oct 2026, 23:04 UTC/);
     assert.equal(approvedHtml.includes("You declined this quote"), false);
@@ -314,14 +316,74 @@ describe("decideApproval", () => {
     assert.equal(db.row().status, "declined");
     assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_APPROVED_SQL).length, 0);
     assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_DECLINED_SQL).length, 1);
-    const html = (await approvalHttpResult({
+    const repeat = await approvalHttpResult({
       token,
       action: "approve",
       queryFn: db.queryFn,
       now: NOW,
-    })).html;
+    });
+    assert.equal(repeat.status, 409);
+    const html = repeat.html;
     assert.match(html, /You declined this quote\./);
     assert.equal(html.includes("You approved this quote"), false);
+  });
+
+  it("returns 409 for a repeat POST and 200 for GET, without changing the decision", async () => {
+    const token = generateApprovalToken();
+    const db = createApprovalDb({
+      tokenHash: hashApprovalToken(token),
+      expires_at: FUTURE,
+      quote_id: QUOTE_ID,
+      payload: payload(),
+      contractor_display_name: "Sam",
+      contractor_trade: "electrical",
+      status: "sent",
+      approved_at: null,
+      declined_at: null,
+    });
+    const later = new Date("2026-10-05T01:00:00.000Z");
+
+    const decided = await approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(decided.status, 200);
+    assert.match(decided.html, /You declined this quote\./);
+    assert.match(decided.html, /4 Oct 2026, 23:04 UTC/);
+
+    const viewed = await approvalHttpResult({
+      token,
+      queryFn: db.queryFn,
+      now: later,
+    });
+    assert.equal(viewed.status, 200);
+    assert.equal(viewed.html, decided.html);
+
+    const opposite = await approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: db.queryFn,
+      now: later,
+    });
+    const same = await approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: db.queryFn,
+      now: later,
+    });
+    assert.equal(opposite.status, 409);
+    assert.equal(same.status, 409);
+    assert.equal(opposite.html, decided.html);
+    assert.equal(same.html, decided.html);
+    assert.equal(opposite.html.includes(">Approve<"), false);
+    assert.equal(opposite.html.includes(">Decline<"), false);
+    assert.equal(db.row().status, "declined");
+    assert.equal(db.row().approved_at, null);
+    assert.equal(db.row().declined_at?.toISOString(), NOW.toISOString());
+    assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_DECLINED_SQL).length, 1);
+    assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_APPROVED_SQL).length, 0);
   });
 
   it("lets one of two overlapping taps win and shows that same decision to both", async () => {
@@ -363,6 +425,11 @@ describe("decideApproval", () => {
     assert.ok(winner === "approved" || winner === "declined");
     assert.equal(left.kind, winner);
     assert.equal(right.kind, winner);
+    const already = [left, right].filter(
+      (view) =>
+        (view.kind === "approved" || view.kind === "declined") && view.alreadyDecided === true,
+    );
+    assert.equal(already.length, 1);
     const stamps = [db.row().approved_at, db.row().declined_at].filter((value) => value != null);
     assert.equal(stamps.length, 1);
     assert.equal(stamps[0]?.toISOString(), NOW.toISOString());

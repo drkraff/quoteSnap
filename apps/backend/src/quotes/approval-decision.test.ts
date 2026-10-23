@@ -234,7 +234,7 @@ describe("approval decision transaction", () => {
       const declinedHtml = await declined.text();
 
       assert.equal(approved.status, 200);
-      assert.equal(declined.status, 200);
+      assert.equal(declined.status, 409);
       assert.match(approvedHtml, /You approved this quote/);
       assert.match(declinedHtml, /You approved this quote/);
       assert.equal(approvedHtml.includes("You declined this quote"), false);
@@ -271,6 +271,36 @@ describe("approval decision transaction", () => {
       assert.equal(store.committed.approved_at, null);
       assert.ok(store.committed.declined_at);
       assert.deepEqual(store.marks, [MARK_QUOTE_DECLINED_SQL]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("answers a second approve or decline with 409 and leaves the recorded decision", async () => {
+    const token = generateApprovalToken();
+    const store = new LockedApprovalStore(hashApprovalToken(token), payload);
+    const app = appFor(store);
+    const server = await listen(app);
+    try {
+      const first = await fetch(`${server.url}/q/${token}/approve`, { method: "POST" });
+      const firstHtml = await first.text();
+      assert.equal(first.status, 200);
+      assert.match(firstHtml, /You approved this quote/);
+
+      const again = await fetch(`${server.url}/q/${token}/approve`, { method: "POST" });
+      const againHtml = await again.text();
+      assert.equal(again.status, 409);
+      assert.equal(againHtml, firstHtml);
+
+      const opposite = await fetch(`${server.url}/q/${token}/decline`, { method: "POST" });
+      const oppositeHtml = await opposite.text();
+      assert.equal(opposite.status, 409);
+      assert.equal(oppositeHtml, firstHtml);
+      assert.equal(oppositeHtml.includes("You declined this quote"), false);
+      assert.equal(store.committed.status, "approved");
+      assert.ok(store.committed.approved_at);
+      assert.equal(store.committed.declined_at, null);
+      assert.deepEqual(store.marks, [MARK_QUOTE_APPROVED_SQL]);
     } finally {
       await server.close();
     }
