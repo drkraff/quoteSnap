@@ -21,6 +21,8 @@ import {
   rotateRefreshToken,
 } from "../auth/refresh.js";
 import { generateApprovalToken, hashApprovalToken } from "../quotes/approval-token.js";
+import { sendQuoteForApproval } from "../quotes/send-quote.js";
+import type { SmsSender } from "../quotes/sms-sender.js";
 import {
   MARK_QUOTE_APPROVED_SQL,
   MARK_QUOTE_DECLINED_SQL,
@@ -447,7 +449,6 @@ describe("postgres integration", { concurrency: false }, () => {
        VALUES ($1, $2, $3, NOW() + INTERVAL '3 days')`,
       [quoteId, snapshotId, hashApprovalToken(token)],
     );
-    // Draft stays editable (SYNC-06). The page still reads the snapshot.
     await query(
       `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents)
        VALUES ($1, 'Edited faucet', 1, 99999)`,
@@ -457,13 +458,60 @@ describe("postgres integration", { concurrency: false }, () => {
     const before = await snapshotText(snapshotId);
     const now = new Date();
 
-    const viewed = await approvalHttpResult({ token, queryFn: query, now });
-    assert.equal(viewed.status, 200);
-    assert.match(viewed.html, />Approve</);
-    assert.match(viewed.html, /Faucet/);
-    assert.match(viewed.html, /\$250\.00/);
-    assert.equal(viewed.html.includes("Edited faucet"), false);
-    assert.equal(viewed.html.includes("$999.99"), false);
+    const stale = await approvalHttpResult({ token, queryFn: query, now });
+    assert.equal(stale.status, 200);
+    assert.match(stale.html, /This quote was updated, ask your contractor for the latest version/);
+    assert.equal(stale.html.includes(">Approve<"), false);
+    assert.equal(stale.html.includes("$999.99"), false);
+    const refused = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: tx,
+      now,
+    }));
+    assert.equal(refused.status, 409);
+    assert.equal(refused.html, stale.html);
+    const stillDraft = await query(`SELECT status, sent_at FROM quotes WHERE id = $1`, [quoteId]);
+    const draftRow = stillDraft.rows[0] as { status: string; sent_at: Date | null };
+    assert.equal(draftRow.status, "draft_local");
+    assert.equal(draftRow.sent_at, null);
+
+    const sender: SmsSender = {
+      mode: "dry-run",
+      async sendQuoteLink() {
+        return { mode: "dry-run" };
+      },
+    };
+    const refreshed = await withTransaction((tx) => sendQuoteForApproval(tx, {
+      quoteId,
+      contractorId,
+      body: { linkOnly: true },
+      sender,
+      now,
+      publicBaseUrl: "https://quotes.example",
+      ttlMs: 1000,
+      generateToken: () => generateApprovalToken(),
+    }));
+    assert.equal(refreshed.status, 200);
+    if (refreshed.status === 200) {
+      assert.equal(refreshed.json.approvalUrl, undefined);
+      assert.equal(refreshed.json.status, "draft_local");
+    }
+    const afterRefresh = await snapshotText(snapshotId);
+    assert.notEqual(afterRefresh, before);
+    assert.match(afterRefresh, /Edited faucet/);
+    const tokenRow = await query(
+      `SELECT token_hash FROM quote_approval_tokens WHERE quote_id = $1`,
+      [quoteId],
+    );
+    assert.equal((tokenRow.rows[0] as { token_hash: string }).token_hash, hashApprovalToken(token));
+
+    const current = await approvalHttpResult({ token, queryFn: query, now });
+    assert.equal(current.status, 200);
+    assert.match(current.html, />Approve</);
+    assert.match(current.html, /Edited Faucet/);
+    assert.match(current.html, /₪999\.99/);
+    assert.equal(current.html.includes("This quote was updated"), false);
 
     const approved = await withTransaction((tx) => approvalHttpResult({
       token,
@@ -487,7 +535,11 @@ describe("postgres integration", { concurrency: false }, () => {
     assert.equal(row.declined_at, null);
     assert.ok(row.sent_at);
     assert.equal(new Date(row.sent_at).toISOString(), now.toISOString());
-    assert.equal(await snapshotText(snapshotId), before);
+    assert.equal(await snapshotText(snapshotId), afterRefresh);
+    await expectWriteOnce(() => query(
+      `UPDATE quote_snapshots SET payload = '{"totalCents":1,"lineItems":[]}'::jsonb WHERE id = $1`,
+      [snapshotId],
+    ));
 
     const repeat = await withTransaction((tx) => approvalHttpResult({
       token,

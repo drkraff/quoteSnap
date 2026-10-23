@@ -7,13 +7,17 @@
  * An issued token is served for any quote that still has it, including a
  * draft. linkOnly mints the link before the contractor marks the quote sent.
  * Unknown tokens and deleted quotes (the token row cascades away) are 404.
- * The HTML is the write-once snapshot, not live line items. A draft edit
- * after the link was issued does not replace that payload (SMS-02 / SMS-04).
- * SYNC-06 still freezes line items only after sent / approved / declined /
- * expired / failed_send, and this path does not write quote_snapshots.
+ * The HTML is the snapshot. If a draft's lines or total no longer match that
+ * snapshot, the page shows a notice and refuses approve/decline until the
+ * next Send refreshes it. Frozen quotes keep the snapshot (SYNC-06) and do
+ * not consult live lines. This path does not write quote_snapshots.
  */
 
 import { customerUnitLabel } from "../catalog/units.js";
+import { LINE_ITEM_COLUMNS, type QuoteLineItemRow } from "../routes/quotes-payload.js";
+import { customerQuoteMoneyChanged, type CustomerQuotePayload } from "./customer-payload.js";
+import { buildQuoteSnapshotPayload, type SnapshotQueryFn } from "./quote-snapshot.js";
+import { isFrozenQuoteStatus } from "./statuses.js";
 import {
   formatMoneyCents,
   formatVatPercent,
@@ -24,13 +28,31 @@ import {
 } from "../money/currency.js";
 import { quoteVatTotals } from "../money/vat.js";
 import { capitalizeItemName } from "./customer-fields.js";
-import type { CustomerLineItemPayload, CustomerQuotePayload } from "./customer-payload.js";
+import type { CustomerLineItemPayload } from "./customer-payload.js";
 import { hashApprovalToken, isApprovalTokenShape } from "./approval-token.js";
 import { APPROVAL_REFERRER_POLICY } from "./approval-security.js";
-import type { SnapshotQueryFn } from "./quote-snapshot.js";
 
 export const APPROVAL_NOT_FOUND_MESSAGE = "This quote could not be found.";
 export const APPROVAL_EXPIRED_MESSAGE = "This quote has expired";
+export const APPROVAL_UPDATED_MESSAGE =
+  "This quote was updated, ask your contractor for the latest version";
+
+/** Live draft rows used only to see if lines or the total moved since the snapshot. */
+export const SELECT_APPROVAL_QUOTE_SQL = `SELECT
+    customer_phone,
+    customer_name,
+    total_cents,
+    client_sentence,
+    exclusions,
+    private_note,
+    rooms
+  FROM quotes
+  WHERE id = $1`;
+
+export const SELECT_APPROVAL_LINES_SQL = `SELECT ${LINE_ITEM_COLUMNS}
+  FROM quote_line_items
+  WHERE quote_id = $1
+  ORDER BY created_at ASC`;
 
 export const SELECT_APPROVAL_SQL = `SELECT
     t.expires_at,
@@ -103,6 +125,7 @@ export type ApprovalView =
   | { kind: "not_found" }
   | { kind: "expired" }
   | { kind: "open"; page: ApprovalPageModel }
+  | { kind: "updated" }
   | { kind: "approved"; page: ApprovalPageModel; decidedAt: string | null; alreadyDecided?: boolean }
   | { kind: "declined"; page: ApprovalPageModel; decidedAt: string | null; alreadyDecided?: boolean };
 
@@ -414,6 +437,13 @@ export function renderExpiredPage(): string {
   );
 }
 
+export function renderUpdatedPage(): string {
+  return htmlDocument(
+    "Quote",
+    `<p class="neutral">${escapeHtml(APPROVAL_UPDATED_MESSAGE)}</p>`,
+  );
+}
+
 function groupApprovalLines(
   lines: ApprovalPageLine[],
 ): Array<{ heading: string | null; lines: ApprovalPageLine[] }> {
@@ -507,6 +537,9 @@ export function renderApprovalView(view: ApprovalView): ApprovalHttpResult {
   if (view.kind === "expired") {
     return { status: 200, html: renderExpiredPage() };
   }
+  if (view.kind === "updated") {
+    return { status: 200, html: renderUpdatedPage() };
+  }
   if (view.kind === "approved") {
     const when = view.decidedAt ? ` ${view.decidedAt}` : "";
     return {
@@ -548,6 +581,64 @@ async function loadApprovalRow(
   return result.rows[0] as ApprovalRow;
 }
 
+type LiveQuoteRow = {
+  customer_phone: string | null;
+  customer_name: string | null;
+  total_cents: number;
+  client_sentence: string | null;
+  exclusions: string | null;
+  private_note: string | null;
+  rooms: unknown;
+};
+
+/**
+ * True when a draft's customer lines or total differ from the issued snapshot.
+ * Frozen quotes are not checked here.
+ */
+export async function draftSnapshotIsStale(
+  queryFn: SnapshotQueryFn,
+  row: ApprovalRow,
+): Promise<boolean> {
+  const issued = parseSnapshotPayload(row.payload);
+  if (!issued) return true;
+  const quoteResult = await queryFn(SELECT_APPROVAL_QUOTE_SQL, [row.quote_id]);
+  if (quoteResult.rows.length === 0) return true;
+  const live = quoteResult.rows[0] as LiveQuoteRow;
+  const lineResult = await queryFn(SELECT_APPROVAL_LINES_SQL, [row.quote_id]);
+  const current = buildQuoteSnapshotPayload({
+    quote: {
+      customer_phone: live.customer_phone,
+      customer_name: live.customer_name,
+      total_cents: live.total_cents,
+      client_sentence: live.client_sentence,
+      exclusions: live.exclusions,
+      private_note: live.private_note,
+      rooms: live.rooms,
+    },
+    lineItems: lineResult.rows as QuoteLineItemRow[],
+    currencyCode: issued.currencyCode,
+    vatPercent: issued.vatPercent,
+    countryCode: issued.countryCode,
+  });
+  return customerQuoteMoneyChanged(issued, current);
+}
+
+async function resolveApprovalView(
+  queryFn: SnapshotQueryFn,
+  row: ApprovalRow,
+  now: Date,
+  token: string,
+): Promise<ApprovalView> {
+  const classified = classifyApprovalRow(row, now, token);
+  if (classified.kind !== "open" || isFrozenQuoteStatus(row.status)) {
+    return classified;
+  }
+  if (await draftSnapshotIsStale(queryFn, row)) {
+    return { kind: "updated" };
+  }
+  return classified;
+}
+
 export async function viewApproval(
   queryFn: SnapshotQueryFn,
   token: string,
@@ -560,7 +651,7 @@ export async function viewApproval(
   if (!row) {
     return { kind: "not_found" };
   }
-  return classifyApprovalRow(row, now, token);
+  return resolveApprovalView(queryFn, row, now, token);
 }
 
 /**
@@ -593,7 +684,7 @@ export async function decideApproval(
   if (!row) {
     return { kind: "not_found" };
   }
-  const current = classifyApprovalRow(row, now, token);
+  const current = await resolveApprovalView(queryFn, row, now, token);
   if (current.kind !== "open") {
     return flagAlreadyDecided(current);
   }
@@ -604,7 +695,7 @@ export async function decideApproval(
     if (!again) {
       return { kind: "not_found" };
     }
-    return flagAlreadyDecided(classifyApprovalRow(again, now, token));
+    return flagAlreadyDecided(await resolveApprovalView(queryFn, again, now, token));
   }
   const decidedAt = asDate(
     (updated.rows[0] as { approved_at?: Date | string | null; declined_at?: Date | string | null })[
@@ -637,8 +728,8 @@ export async function approvalHttpResult(args: {
   const rendered = renderApprovalView(view);
   if (
     args.action &&
-    (view.kind === "approved" || view.kind === "declined") &&
-    view.alreadyDecided
+    (view.kind === "updated" ||
+      ((view.kind === "approved" || view.kind === "declined") && view.alreadyDecided))
   ) {
     return { status: 409, html: rendered.html };
   }

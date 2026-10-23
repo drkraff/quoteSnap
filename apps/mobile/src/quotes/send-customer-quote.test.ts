@@ -125,7 +125,7 @@ describe('syncDraftForApproval', () => {
 });
 
 describe('issueApprovalLink', () => {
-  it('reuses a stored link without calling the server', async () => {
+  it('reuses a stored link offline without calling the server', async () => {
     const syncDraft = jest.fn(async () => 'srv-1');
     const requestLink = jest.fn(async () => ({ approvalUrl: 'https://vela.example/q/new' }));
     const issued = await issueApprovalLink({
@@ -183,6 +183,34 @@ describe('issueApprovalLink', () => {
       reason: 'already_issued',
       message: COPY_APPROVAL_LINK_ALREADY,
     });
+  });
+
+  it('syncs an online send that already has a link so the snapshot can refresh', async () => {
+    const requestLink = jest.fn(async () => ({}));
+    const syncDraft = jest.fn(async () => 'srv-1');
+    const issued = await issueApprovalLink({
+      storedUrl: 'https://vela.example/q/stored',
+      online: true,
+      phone: null,
+      syncDraft,
+      requestLink,
+    });
+    expect(syncDraft).toHaveBeenCalledTimes(1);
+    expect(requestLink).toHaveBeenCalledWith('srv-1', { linkOnly: true });
+    expect(issued).toEqual({ ok: true, url: 'https://vela.example/q/stored' });
+  });
+
+  it('keeps the stored link when the snapshot is already current', async () => {
+    const issued = await issueApprovalLink({
+      storedUrl: 'https://vela.example/q/stored',
+      online: true,
+      syncDraft: async () => 'srv-1',
+      requestLink: async () => {
+        throw { status: 409, error: 'Quote snapshot already exists' };
+      },
+      isAlreadyIssued: (error) => isConflictError(error),
+    });
+    expect(issued).toEqual({ ok: true, url: 'https://vela.example/q/stored' });
   });
 
   it('does not invent a link when the server omits the URL', async () => {

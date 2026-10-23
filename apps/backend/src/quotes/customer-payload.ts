@@ -124,6 +124,28 @@ export function customerLinePayloadKeys(): readonly string[] {
   return CUSTOMER_LINE_KEYS;
 }
 
+/**
+ * Lines and the stored total only. A private note or client sentence does
+ * not count. Used to see if a draft edit made the issued snapshot stale.
+ */
+export function customerQuoteMoneyChanged(
+  issued: Pick<CustomerQuotePayload, "totalCents" | "lineItems">,
+  current: Pick<CustomerQuotePayload, "totalCents" | "lineItems">,
+): boolean {
+  if (issued.totalCents !== current.totalCents) return true;
+  if (issued.lineItems.length !== current.lineItems.length) return true;
+  for (let index = 0; index < issued.lineItems.length; index += 1) {
+    const left = issued.lineItems[index]!;
+    const right = current.lineItems[index]!;
+    if (left.name !== right.name) return true;
+    if (left.quantity !== right.quantity) return true;
+    if (left.unitPriceCents !== right.unitPriceCents) return true;
+    if ((left.unit ?? null) !== (right.unit ?? null)) return true;
+    if ((left.roomName ?? null) !== (right.roomName ?? null)) return true;
+  }
+  return false;
+}
+
 const PRIVATE_NOTE_KEY_RE = /private[_]?note|internal[_]?note/i;
 
 /** True if a serialized customer payload still contains private-note keys. */

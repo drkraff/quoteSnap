@@ -1,15 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  APPROVAL_UPDATED_MESSAGE,
   MARK_QUOTE_APPROVED_SQL,
   MARK_QUOTE_DECLINED_SQL,
+  SELECT_APPROVAL_LINES_SQL,
+  SELECT_APPROVAL_QUOTE_SQL,
   SELECT_APPROVAL_SQL,
   approvalHttpResult,
   classifyApprovalRow,
   decideApproval,
-  renderApprovalView,
+  parseSnapshotPayload,
   renderExpiredPage,
   renderNotFoundPage,
+  renderUpdatedPage,
 } from "./approval-page.js";
 import { generateApprovalToken, hashApprovalToken } from "./approval-token.js";
 import type { SnapshotQueryFn } from "./quote-snapshot.js";
@@ -59,6 +63,8 @@ type Stored = {
   declined_at: Date | null;
   sent_at?: Date | null;
   liveUnitPriceCents?: number;
+  /** When set, live lines/total differ from the snapshot. */
+  liveTotalCents?: number;
 };
 
 /** Mirrors MARK_QUOTE_* WHERE: decided and expired rows do not flip. */
@@ -66,13 +72,99 @@ function canRecordDecision(status: string): boolean {
   return status !== "approved" && status !== "declined" && status !== "expired";
 }
 
+const LIVE_ROOM_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+function liveRowsForCompare(row: Stored, sql: string): { rows: unknown[] } {
+  if (row.liveTotalCents != null) {
+    if (sql === SELECT_APPROVAL_QUOTE_SQL) {
+      return {
+        rows: [{
+          customer_phone: null,
+          customer_name: null,
+          total_cents: row.liveTotalCents,
+          client_sentence: null,
+          exclusions: null,
+          private_note: null,
+          rooms: [],
+        }],
+      };
+    }
+    return {
+      rows: [{
+        id: "line-live",
+        quote_id: row.quote_id,
+        name: "Edited faucet",
+        quantity: 1,
+        unit_price_cents: row.liveTotalCents,
+        created_at: NOW,
+        confidence: null,
+        catalog_item_id: null,
+        unit: "each",
+        private_note: null,
+        price_source: null,
+        option_group_id: null,
+        option_role: null,
+        room_id: null,
+        client_id: null,
+      }],
+    };
+  }
+  const issued = parseSnapshotPayload(row.payload);
+  const rooms: Array<{ id: string; name: string }> = [];
+  const lines = (issued?.lineItems ?? []).map((item, index) => {
+    let roomId: string | null = null;
+    if (item.roomName) {
+      const existing = rooms.find((room) => room.name === item.roomName);
+      roomId = existing?.id ?? LIVE_ROOM_ID;
+      if (!existing) rooms.push({ id: roomId, name: item.roomName });
+    }
+    return {
+      id: `line-${index}`,
+      quote_id: row.quote_id,
+      name: item.name,
+      quantity: item.quantity,
+      unit_price_cents: item.unitPriceCents ?? 0,
+      created_at: new Date(NOW.getTime() + index),
+      confidence: null,
+      catalog_item_id: null,
+      unit: item.unit,
+      private_note: null,
+      price_source: null,
+      option_group_id: null,
+      option_role: null,
+      room_id: roomId,
+      client_id: null,
+    };
+  });
+  if (sql === SELECT_APPROVAL_QUOTE_SQL) {
+    return {
+      rows: [{
+        customer_phone: issued?.customerPhone ?? null,
+        customer_name: issued?.customerName ?? null,
+        total_cents: issued?.totalCents ?? 0,
+        client_sentence: issued?.clientSentence ?? null,
+        exclusions: issued?.exclusions ?? null,
+        private_note: null,
+        rooms,
+      }],
+    };
+  }
+  return { rows: lines };
+}
+
 function createApprovalDb(stored: Stored) {
   const calls: string[] = [];
   let row = { ...stored };
   const queryFn: SnapshotQueryFn = async (sql, params = []) => {
     calls.push(sql);
-    if (/UPDATE\s+quote_snapshots/i.test(sql) || sql.includes("quote_line_items")) {
+    if (/UPDATE\s+quote_snapshots/i.test(sql)) {
       throw new Error(`unexpected write: ${sql}`);
+    }
+    if (/(INSERT|UPDATE|DELETE)\s/i.test(sql) && sql.includes("quote_line_items")) {
+      throw new Error(`unexpected write: ${sql}`);
+    }
+    if (sql === SELECT_APPROVAL_QUOTE_SQL || sql === SELECT_APPROVAL_LINES_SQL) {
+      return liveRowsForCompare(row, sql);
     }
     if (sql.includes("FROM quote_approval_tokens")) {
       if (params[0] !== row.tokenHash) {
@@ -507,42 +599,78 @@ describe("draft approval links", () => {
     }
   });
 
-  it("shows the issued snapshot after a later draft edit, not the live lines", () => {
+  it("shows a notice and refuses a decision when a draft no longer matches the snapshot", async () => {
     const token = generateApprovalToken();
-    const viewed = classifyApprovalRow(
-      {
-        expires_at: FUTURE,
-        quote_id: QUOTE_ID,
-        payload: payload({
-          totalCents: 18000,
-          lineItems: [
-            {
-              name: "Issued faucet",
-              quantity: 1,
-              unitPriceCents: 18000,
-              unit: "each",
-              roomName: null,
-            },
-          ],
-        }),
-        contractor_display_name: "Sam",
-        contractor_trade: "plumbing",
-        status: "draft_local",
-        approved_at: null,
-        declined_at: null,
-      },
-      NOW,
+    const db = createApprovalDb({
+      tokenHash: hashApprovalToken(token),
+      expires_at: FUTURE,
+      quote_id: QUOTE_ID,
+      payload: payload(),
+      contractor_display_name: "Sam",
+      contractor_trade: "plumbing",
+      status: "draft_local",
+      approved_at: null,
+      declined_at: null,
+      sent_at: null,
+      liveTotalCents: 99999,
+    });
+    const viewed = await approvalHttpResult({ token, queryFn: db.queryFn, now: NOW });
+    assert.equal(viewed.status, 200);
+    assert.equal(viewed.html, renderUpdatedPage());
+    assert.match(viewed.html, /This quote was updated, ask your contractor for the latest version/);
+    assert.equal(viewed.html.includes(APPROVAL_UPDATED_MESSAGE), true);
+    assert.equal(viewed.html.includes(">Approve<"), false);
+    assert.equal(viewed.html.includes(">Decline<"), false);
+    assert.equal(viewed.html.includes("$250.00"), false);
+    assert.equal(viewed.html.includes("$999.99"), false);
+    assert.equal(db.calls.includes(SELECT_APPROVAL_LINES_SQL), true);
+
+    const tapped = await approvalHttpResult({
       token,
-    );
-    assert.equal(viewed.kind, "open");
-    if (viewed.kind !== "open") return;
-    const classified = renderApprovalView(viewed);
-    assert.equal(classified.status, 200);
-    assert.match(classified.html, /Issued Faucet/);
-    assert.match(classified.html, /\$180\.00/);
-    assert.equal(classified.html.includes("Edited faucet"), false);
-    assert.equal(classified.html.includes("$999.99"), false);
-    assert.equal(SELECT_APPROVAL_SQL.includes("quote_line_items"), false);
+      action: "approve",
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(tapped.status, 409);
+    assert.equal(tapped.html, viewed.html);
+    const declined = await approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(declined.status, 409);
+    assert.equal(db.row().status, "draft_local");
+    assert.equal(db.row().sent_at, null);
+    assert.equal(db.row().approved_at, null);
+    assert.equal(db.calls.includes(MARK_QUOTE_APPROVED_SQL), false);
+    assert.equal(db.calls.includes(MARK_QUOTE_DECLINED_SQL), false);
+    assert.equal(db.calls.some((sql) => /UPDATE\s+quote_snapshots/i.test(sql)), false);
+  });
+
+  it("keeps a sent quote on the snapshot when live lines differ", async () => {
+    const token = generateApprovalToken();
+    const db = createApprovalDb({
+      tokenHash: hashApprovalToken(token),
+      expires_at: FUTURE,
+      quote_id: QUOTE_ID,
+      payload: payload(),
+      contractor_display_name: "Sam",
+      contractor_trade: "plumbing",
+      status: "sent",
+      approved_at: null,
+      declined_at: null,
+      sent_at: NOW,
+      liveTotalCents: 99999,
+    });
+    const viewed = await approvalHttpResult({ token, queryFn: db.queryFn, now: NOW });
+    assert.equal(viewed.status, 200);
+    assert.match(viewed.html, />Approve</);
+    assert.match(viewed.html, /\$250\.00/);
+    assert.equal(viewed.html.includes(APPROVAL_UPDATED_MESSAGE), false);
+    assert.equal(viewed.html.includes("$999.99"), false);
+    assert.equal(db.calls.includes(SELECT_APPROVAL_LINES_SQL), false);
+    assert.equal(db.calls.includes(SELECT_APPROVAL_QUOTE_SQL), false);
   });
 
   it("approves a draft, stamps sent_at once, and keeps a repeat tap at 409", async () => {
@@ -563,7 +691,11 @@ describe("draft approval links", () => {
     assert.equal(db.row().sent_at?.toISOString(), NOW.toISOString());
     assert.equal(db.row().declined_at, null);
     assert.equal(db.calls.some((sql) => /UPDATE\s+quote_snapshots/i.test(sql)), false);
-    assert.equal(db.calls.some((sql) => sql.includes("quote_line_items")), false);
+    assert.equal(db.calls.includes(SELECT_APPROVAL_LINES_SQL), true);
+    assert.equal(
+      db.calls.some((sql) => /(INSERT|UPDATE|DELETE)/i.test(sql) && sql.includes("quote_line_items")),
+      false,
+    );
 
     const later = new Date("2026-10-05T01:00:00.000Z");
     const again = await approvalHttpResult({

@@ -15,9 +15,11 @@ import {
   MARK_QUOTE_SENT_SQL,
   QUOTE_NOT_SENDABLE_ERROR,
   SELECT_CONTRACTOR_BRAND_SQL,
+  SELECT_QUOTE_APPROVAL_TOKEN_SQL,
   SEND_EMPTY_QUOTE_ERROR,
   SEND_PHONE_INVALID_ERROR,
   SNAPSHOT_EXISTS_ERROR,
+  UPDATE_DRAFT_SNAPSHOT_SQL,
   sendQuoteForApproval,
   sendQuoteJson,
 } from "./send-quote.js";
@@ -88,9 +90,27 @@ function createDb(options: {
   const brand = options.brand ?? { display_name: "  Sam  ", trade: " plumbing " };
   let snapshot: Record<string, unknown> | null = null;
   let tokenHash: string | null = null;
+  let tokenExpiresAt: Date | null = null;
 
   const queryFn = async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
+    if (sql === UPDATE_DRAFT_SNAPSHOT_SQL) {
+      const frozen = ["sent", "approved", "declined", "expired", "failed_send"].includes(quote.status);
+      if (frozen || !snapshot || params[0] !== snapshot.id || params[1] !== quote.id) {
+        throw new Error("quote_snapshots are write-once");
+      }
+      snapshot = {
+        ...snapshot,
+        payload: params[2],
+        contractor_display_name: params[3],
+        contractor_trade: params[4],
+      };
+      return { rows: [{ id: snapshot.id }] };
+    }
+    if (sql === SELECT_QUOTE_APPROVAL_TOKEN_SQL) {
+      if (!tokenExpiresAt || params[0] !== quote.id) return { rows: [] };
+      return { rows: [{ expires_at: tokenExpiresAt }] };
+    }
     if (/UPDATE\s+quote_snapshots/i.test(sql) || /DELETE\s+FROM\s+quote_snapshots/i.test(sql)) {
       throw new Error("quote_snapshots are write-once");
     }
@@ -122,6 +142,7 @@ function createDb(options: {
     }
     if (sql === INSERT_APPROVAL_TOKEN_SQL) {
       tokenHash = params[2] as string;
+      tokenExpiresAt = params[3] as Date;
       return { rows: [{ expires_at: params[3] }] };
     }
     if (sql === MARK_QUOTE_SENT_SQL) {
@@ -392,6 +413,85 @@ describe("sendQuoteForApproval", () => {
     assert.equal(sms.messages.length, 0);
     assert.equal(db.calls.some((call) => call.sql === MARK_QUOTE_SENT_SQL), false);
     assert.equal(db.snapshot() != null, true);
+  });
+
+  it("refreshes a draft snapshot when lines change and keeps the same token", async () => {
+    const db = createDb({
+      quote: quoteRow({ customer_phone: null, total_cents: 25000 }),
+      lines: [lineRow()],
+    });
+    const sms = senderSpy();
+    const rawToken = generateApprovalToken();
+    const args = {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: { linkOnly: true },
+      sender: sms.sender,
+      now: NOW,
+      publicBaseUrl: "https://quotes.example",
+      ttlMs: 72 * 60 * 60 * 1000,
+      generateToken: () => rawToken,
+    };
+    const first = await sendQuoteForApproval(db.queryFn, args);
+    assert.equal(first.status, 201);
+    if (first.status !== 201) return;
+    assert.equal(first.json.approvalUrl, `https://quotes.example/q/${rawToken}`);
+    const issuedHash = db.tokenHash();
+
+    db.lines[0]!.name = "Edited faucet";
+    db.lines[0]!.unit_price_cents = 18000;
+    db.quote().total_cents = 18000;
+    const second = await sendQuoteForApproval(db.queryFn, {
+      ...args,
+      now: new Date("2026-10-04T13:00:00.000Z"),
+      generateToken: () => generateApprovalToken(),
+    });
+    assert.equal(second.status, 200);
+    if (second.status !== 200) return;
+    assert.equal(second.json.approvalUrl, undefined);
+    assert.equal(second.json.status, "draft_local");
+    assert.equal(second.json.sentAt, null);
+    assert.equal(db.quote().status, "draft_local");
+    assert.equal(db.tokenHash(), issuedHash);
+    assert.equal(db.calls.filter((call) => call.sql === INSERT_APPROVAL_TOKEN_SQL).length, 1);
+    assert.equal(db.calls.filter((call) => call.sql === UPDATE_DRAFT_SNAPSHOT_SQL).length, 1);
+    assert.equal(db.calls.filter((call) => call.sql === MARK_QUOTE_SENT_SQL).length, 0);
+    assert.equal(sms.messages.length, 0);
+    const refreshed = JSON.parse(String(db.snapshot()?.payload));
+    assert.equal(refreshed.totalCents, 18000);
+    assert.equal(refreshed.lineItems[0].name, "Edited faucet");
+    assert.equal(refreshed.lineItems[0].unitPriceCents, 18000);
+    assert.equal(JSON.stringify(refreshed).includes(SECRET_LINE), false);
+  });
+
+  it("does not refresh a draft snapshot when only a private note changes", async () => {
+    const db = createDb({
+      quote: quoteRow({ customer_phone: null }),
+      lines: [lineRow()],
+    });
+    const rawToken = generateApprovalToken();
+    const args = {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: { linkOnly: true },
+      sender: senderSpy().sender,
+      now: NOW,
+      publicBaseUrl: "https://quotes.example",
+      ttlMs: 1000,
+      generateToken: () => rawToken,
+    };
+    const first = await sendQuoteForApproval(db.queryFn, args);
+    assert.equal(first.status, 201);
+    const original = String(db.snapshot()?.payload);
+    db.lines[0]!.private_note = "a different internal note";
+    const second = await sendQuoteForApproval(db.queryFn, args);
+    assert.equal(second.status, 409);
+    if (second.status === 409) {
+      assert.equal(second.json.error, SNAPSHOT_EXISTS_ERROR);
+    }
+    assert.equal(String(db.snapshot()?.payload), original);
+    assert.equal(db.calls.some((call) => call.sql === UPDATE_DRAFT_SNAPSHOT_SQL), false);
+    assert.equal(db.calls.filter((call) => call.sql === INSERT_APPROVAL_TOKEN_SQL).length, 1);
   });
 
   it("does not invent a phone or a snapshot when the quote cannot be sent", async () => {

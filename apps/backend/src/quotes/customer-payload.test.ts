@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   customerLinePayloadKeys,
   customerPayloadHasPrivateNoteKey,
+  customerQuoteMoneyChanged,
   customerQuotePayloadKeys,
   toCustomerQuotePayload,
 } from "./customer-payload.js";
@@ -279,5 +280,49 @@ describe("toCustomerQuotePayload", () => {
     assert.equal(whitespace.lineItems[0]!.unitPriceCents, null);
     assert.equal(whitespace.totalCents, 0);
     assert.equal(JSON.stringify(whitespace).includes("privateNote"), false);
+  });
+});
+
+describe("customerQuoteMoneyChanged", () => {
+  const issued = {
+    totalCents: 25000,
+    lineItems: [
+      { name: "Faucet", quantity: 1, unitPriceCents: 25000, unit: "each", roomName: "Kitchen" },
+    ],
+  };
+
+  it("ignores fields that are not lines or the total", () => {
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      ...issued,
+      lineItems: issued.lineItems.map((item) => ({ ...item })),
+    }), false);
+    assert.equal(customerQuoteMoneyChanged(issued, { ...issued, lineItems: [] }), true);
+  });
+
+  it("is true when a line name, price, quantity, unit, room, or the total changes", () => {
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 18000,
+      lineItems: issued.lineItems,
+    }), true);
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 25000,
+      lineItems: [{ ...issued.lineItems[0]!, name: "Edited faucet" }],
+    }), true);
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 25000,
+      lineItems: [{ ...issued.lineItems[0]!, unitPriceCents: null }],
+    }), true);
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 25000,
+      lineItems: [{ ...issued.lineItems[0]!, quantity: 2 }],
+    }), true);
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 25000,
+      lineItems: [{ ...issued.lineItems[0]!, unit: null }],
+    }), true);
+    assert.equal(customerQuoteMoneyChanged(issued, {
+      totalCents: 25000,
+      lineItems: [{ ...issued.lineItems[0]!, roomName: null }],
+    }), true);
   });
 });

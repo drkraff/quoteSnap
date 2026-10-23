@@ -110,8 +110,9 @@ export type IssuedApprovalLink =
   | { ok: false; reason: 'offline' | 'already_issued' | 'failed'; message: string };
 
 /**
- * Use a link already stored on this phone. Otherwise sync the draft and
- * POST /quotes/:id/send for a new one. Does not mark the quote sent.
+ * Sync the draft and POST /quotes/:id/send so a changed draft refreshes the
+ * snapshot. The same stored link is kept. Offline, a stored link is reused
+ * and the server is not called. Does not mark the quote sent.
  */
 export async function issueApprovalLink(input: {
   storedUrl?: string | null;
@@ -122,19 +123,20 @@ export async function issueApprovalLink(input: {
   isAlreadyIssued?: (error: unknown) => boolean;
 }): Promise<IssuedApprovalLink> {
   const stored = storedApprovalUrl(input.storedUrl);
-  if (stored) return { ok: true, url: stored };
   if (!input.online) {
+    if (stored) return { ok: true, url: stored };
     return { ok: false, reason: 'offline', message: SEND_QUOTE_OFFLINE };
   }
   try {
     const serverId = await input.syncDraft();
     const request = input.requestLink ?? sendQuoteForApproval;
     const sent = await request(serverId, approvalSendBody(input.phone));
-    const url = storedApprovalUrl(sent.approvalUrl);
+    const url = storedApprovalUrl(sent.approvalUrl) ?? stored;
     if (!url) return { ok: false, reason: 'failed', message: SEND_QUOTE_FAILED };
     return { ok: true, url };
   } catch (error) {
     const already = input.isAlreadyIssued ?? isConflictError;
+    if (already(error) && stored) return { ok: true, url: stored };
     if (already(error)) {
       return { ok: false, reason: 'already_issued', message: COPY_APPROVAL_LINK_ALREADY };
     }
