@@ -59,7 +59,7 @@ import { enqueue } from '../../../src/sync/sync-queue';
 import { commitDraftLineEdit } from '../../../src/quotes/commit-draft-lines';
 import { isDirtyField, localDirtyWith, markDirtyField, type DirtyField } from '../../../src/sync/local-dirty';
 import { clearDurableDirtyField, resumeDurableDirtyEdits } from '../../../src/sync/local-dirty-store';
-import { flushDraftFieldSyncs, shouldFlushDraftFieldsOnAppState } from '../../../src/sync/draft-field-flush';
+import { flushDraftFieldSyncs } from '../../../src/sync/draft-field-flush';
 import { buildRateCardLearnPayload, rateCardQueueEntityId } from '../../../src/rate-card/learn';
 import { isOnline } from '../../../src/sync/network-monitor';
 import {
@@ -192,7 +192,11 @@ import { colors, spacing, typography } from '../../../src/theme/tokens';
 import { BuildingQuoteState } from '../../../src/components/quotes/building-quote-state';
 import { showBuildingQuote } from '../../../src/quotes/building-quote';
 import { liveDraftQuoteFields } from '../../../src/quotes/live-draft-quote';
-import { RESUME_KIND_DRAFT } from '../../../src/quotes/resume-checkpoint';
+import {
+  RESUME_KIND_DRAFT,
+  draftResumeCheckpointPlan,
+  draftResumeWriteIsCurrent,
+} from '../../../src/quotes/resume-checkpoint';
 import {
   clearResumeCheckpoints,
   upsertResumeCheckpoint,
@@ -241,6 +245,8 @@ function DraftScreen(): JSX.Element {
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flatListRef = useRef<FlatList>(null);
   const quoteRef = useRef<Quote | null>(null);
+  const draftEditorFocusedRef = useRef(false);
+  const draftResumeGenRef = useRef(0);
   const fieldWriteGen = useRef<Partial<Record<DirtyField, number>>>({});
   const phoneSync = useRef(
     createDraftPhoneSync(
@@ -464,14 +470,23 @@ function DraftScreen(): JSX.Element {
       }
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       if (!contractorId) return;
-      void upsertResumeCheckpoint({
-        contractorId,
-        kind: RESUME_KIND_DRAFT,
-        quoteId: quote.id,
-      }).catch(() => {
-        // FAIL-07 must not block editing.
-      });
+      draftEditorFocusedRef.current = true;
+      // A quote that finishes loading while the app is already backgrounded
+      // must not write a mark a normal close would leave behind. Returning
+      // to the editor marks it from the AppState listener.
+      if (draftResumeCheckpointPlan(AppState.currentState) === 'mark') {
+        draftResumeGenRef.current += 1;
+        void upsertResumeCheckpoint({
+          contractorId,
+          kind: RESUME_KIND_DRAFT,
+          quoteId: quote.id,
+        }).catch(() => {
+          // FAIL-07 must not block editing.
+        });
+      }
       return () => {
+        draftEditorFocusedRef.current = false;
+        draftResumeGenRef.current += 1;
         void flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
         void clearResumeCheckpoints(contractorId, RESUME_KIND_DRAFT).catch(() => {
           // Leaving the editor must not throw.
@@ -574,11 +589,43 @@ function DraftScreen(): JSX.Element {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineItems.length]); // Only on initial load, not every edit
 
-  // Flush debounced phone, note, sentence, and rooms on leave and background.
+  // Flush debounced fields when leaving the foreground, and drop the draft
+  // resume mark. Blur does not run on home or swipe-away, so without this
+  // clear the next cold start prompts for a draft that was already saved.
+  // Coming back marks it again; a crash never delivers either transition.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (!shouldFlushDraftFieldsOnAppState(next)) return;
-      void flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
+      const plan = draftResumeCheckpointPlan(next);
+      if (plan !== 'clear') {
+        if (plan === 'mark' && draftEditorFocusedRef.current) {
+          const contractorId = useAuthStore.getState().contractor?.id ?? '';
+          const quoteId = typeof id === 'string' ? id.trim() : '';
+          if (!contractorId || !quoteId) return;
+          draftResumeGenRef.current += 1;
+          void upsertResumeCheckpoint({
+            contractorId,
+            kind: RESUME_KIND_DRAFT,
+            quoteId,
+          }).catch(() => {
+            // FAIL-07 must not block editing.
+          });
+        }
+        return;
+      }
+      const generation = ++draftResumeGenRef.current;
+      void flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync])
+        .finally(() => {
+          if (!draftResumeWriteIsCurrent(generation, draftResumeGenRef.current)) return;
+          if (!draftEditorFocusedRef.current) return;
+          const contractorId = useAuthStore.getState().contractor?.id ?? '';
+          if (!contractorId) return;
+          void clearResumeCheckpoints(contractorId, RESUME_KIND_DRAFT).catch(() => {
+            // A normal close must not throw.
+          });
+        })
+        .catch(() => {
+          // A failed field flush must not surface during a normal close.
+        });
     });
     return () => {
       subscription.remove();
@@ -587,7 +634,7 @@ function DraftScreen(): JSX.Element {
       }
       void flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
     };
-  }, [phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
+  }, [id, phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
 
   function rejectFrozenMoneyWrite(): boolean {
     const status = quote?.status ?? quoteStatus;
