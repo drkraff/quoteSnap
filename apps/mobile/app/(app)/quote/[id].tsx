@@ -14,6 +14,7 @@ import { database } from '../../../src/db';
 import { Quote } from '../../../src/db/models/quote';
 import { Draft } from '../../../src/db/models/draft';
 import { fetchQuote, sendQuoteForApproval, QuoteLineItemResponse } from '../../../src/api/quotes';
+import { approvalSendBody } from '../../../src/quotes/send-customer-quote';
 import { isConflictError } from '../../../src/api/client';
 import * as Clipboard from 'expo-clipboard';
 import { QuoteDetail } from '../../../src/components/quotes/quote-detail';
@@ -293,19 +294,21 @@ export default function QuoteDetailScreen(): JSX.Element {
         storedUrl: record?.approvalUrl,
         serverId: record?.serverId,
         online,
-        phone: quote?.customerPhone,
       });
       if (plan.action === 'copy') {
         await Clipboard.setStringAsync(plan.url);
         setCopyMessage(copyApprovalMessage(plan));
         return;
       }
-      if (plan.action !== 'request' || !record?.serverId || !quote?.customerPhone) {
+      if (plan.action !== 'request' || !record?.serverId) {
         setCopyMessage(copyApprovalMessage(plan));
         return;
       }
       try {
-        const sent = await sendQuoteForApproval(record.serverId, quote.customerPhone.trim());
+        const sent = await sendQuoteForApproval(
+          record.serverId,
+          approvalSendBody(quote?.customerPhone),
+        );
         const after = planAfterApprovalSend({ approvalUrl: sent.approvalUrl });
         if (after.action === 'copy') {
           await database.write(async () => {

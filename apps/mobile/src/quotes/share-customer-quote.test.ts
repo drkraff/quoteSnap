@@ -37,6 +37,7 @@ function fakeDeps(overrides: Partial<ShareCustomerQuoteDeps> = {}): ShareCustome
     cacheDirectory: 'file:///cache/',
     writeTextFile: jest.fn(async () => undefined),
     copyFile: jest.fn(async () => undefined),
+    platform: 'ios',
     ...overrides,
   };
 }
@@ -69,7 +70,7 @@ describe('shareCustomerQuote', () => {
   it('prints HTML that includes the client sentence and omits private notes and alts', async () => {
     const deps = fakeDeps();
     const result = await shareCustomerQuote(source, { displayName: 'Ada', trade: 'plumbing' }, deps);
-    expect(result).toEqual({ ok: true, kind: 'pdf' });
+    expect(result).toEqual({ ok: true, kind: 'pdf', delivery: 'shared' });
     expect(deps.printToPdf).toHaveBeenCalledTimes(1);
     const html = (deps.printToPdf as jest.Mock).mock.calls[0]![0] as string;
     expect(html).toContain('Note');
@@ -99,7 +100,7 @@ describe('shareCustomerQuote', () => {
       {},
       deps,
     );
-    expect(result).toEqual({ ok: true, kind: 'pdf' });
+    expect(result).toEqual({ ok: true, kind: 'pdf', delivery: 'shared' });
     const html = (deps.printToPdf as jest.Mock).mock.calls[0]![0] as string;
     expect(html).toContain('Replace Outlet');
     expect(html.toLowerCase()).not.toContain('assumptions');
@@ -166,7 +167,7 @@ describe('shareCustomerQuote', () => {
       }),
     });
     const result = await shareCustomerQuote(source, {}, deps);
-    expect(result).toEqual({ ok: true, kind: 'html' });
+    expect(result).toEqual({ ok: true, kind: 'html', delivery: 'shared' });
     expect(deps.writeTextFile).toHaveBeenCalled();
     const html = (deps.writeTextFile as jest.Mock).mock.calls[0]![1] as string;
     expect(html).toContain('Note');

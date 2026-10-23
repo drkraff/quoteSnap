@@ -16,7 +16,7 @@ import {
   QUOTE_NOT_SENDABLE_ERROR,
   SELECT_CONTRACTOR_BRAND_SQL,
   SEND_EMPTY_QUOTE_ERROR,
-  SEND_PHONE_REQUIRED_ERROR,
+  SEND_PHONE_INVALID_ERROR,
   SNAPSHOT_EXISTS_ERROR,
   sendQuoteForApproval,
   sendQuoteJson,
@@ -130,7 +130,7 @@ function createDb(options: {
         ...quote,
         status: "sent",
         sent_at: sentAt,
-        customer_phone: params[3] as string,
+        customer_phone: (params[3] as string | null) ?? quote.customer_phone,
       };
       return { rows: [{ id: quote.id, status: "sent", sent_at: sentAt }] };
     }
@@ -301,27 +301,100 @@ describe("sendQuoteForApproval", () => {
     assert.equal(sms.messages[0]!.toPhone, "+15555550122");
   });
 
-  it("does not invent a phone or a snapshot when the quote cannot be sent", async () => {
+  it("creates the approval link without a phone and does not text anyone", async () => {
     const noPhone = createDb({
       quote: quoteRow({ customer_phone: null }),
       lines: [lineRow()],
     });
+    const sms = senderSpy();
     const missingPhone = await sendQuoteForApproval(noPhone.queryFn, {
       quoteId: QUOTE_ID,
       contractorId: CONTRACTOR_ID,
       body: {},
+      sender: sms.sender,
+      now: NOW,
+      publicBaseUrl: "http://localhost:3000",
+      ttlMs: 1000,
+      generateToken: () => generateApprovalToken(),
+    });
+    assert.equal(missingPhone.status, 201);
+    if (missingPhone.status !== 201) return;
+    assert.equal(typeof missingPhone.json.approvalUrl, "string");
+    assert.equal(missingPhone.json.status, "sent");
+    assert.equal(noPhone.quote().customer_phone, null);
+    assert.equal(sms.messages.length, 0);
+    assert.equal(noPhone.snapshot() != null, true);
+
+    const blank = createDb({
+      quote: quoteRow({ customer_phone: null }),
+      lines: [lineRow()],
+    });
+    const blankSms = senderSpy();
+    const blankPhone = await sendQuoteForApproval(blank.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: { customerPhone: "   " },
+      sender: blankSms.sender,
+      now: NOW,
+      publicBaseUrl: "http://localhost:3000",
+      ttlMs: 1000,
+      generateToken: () => generateApprovalToken(),
+    });
+    assert.equal(blankPhone.status, 201);
+    assert.equal(blank.quote().customer_phone, null);
+    assert.equal(blankSms.messages.length, 0);
+
+    const invalid = createDb({
+      quote: quoteRow({ customer_phone: null }),
+      lines: [lineRow()],
+    });
+    const badPhone = await sendQuoteForApproval(invalid.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: { customerPhone: "12" },
       sender: senderSpy().sender,
       now: NOW,
       publicBaseUrl: "http://localhost:3000",
       ttlMs: 1000,
       generateToken: () => generateApprovalToken(),
     });
-    assert.equal(missingPhone.status, 400);
-    if (missingPhone.status === 400) {
-      assert.equal(missingPhone.json.error, SEND_PHONE_REQUIRED_ERROR);
+    assert.equal(badPhone.status, 400);
+    if (badPhone.status === 400) {
+      assert.equal(badPhone.json.error, SEND_PHONE_INVALID_ERROR);
     }
-    assert.equal(noPhone.snapshot(), null);
+    assert.equal(invalid.snapshot(), null);
+  });
 
+  it("linkOnly returns the approval URL and does not mark sent or send SMS", async () => {
+    const db = createDb({
+      quote: quoteRow({ customer_phone: null }),
+      lines: [lineRow()],
+    });
+    const sms = senderSpy();
+    const outcome = await sendQuoteForApproval(db.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: { linkOnly: true, customerPhone: "+15555550100" },
+      sender: sms.sender,
+      now: NOW,
+      publicBaseUrl: "https://quotes.example",
+      ttlMs: 1000,
+      generateToken: () => "link-only-token",
+    });
+    assert.equal(outcome.status, 201);
+    if (outcome.status !== 201) return;
+    assert.equal(outcome.json.approvalUrl, "https://quotes.example/q/link-only-token");
+    assert.equal(outcome.json.status, "draft_local");
+    assert.equal(outcome.json.sentAt, null);
+    assert.equal(db.quote().status, "draft_local");
+    assert.equal(db.quote().sent_at, null);
+    assert.equal(db.quote().customer_phone, null);
+    assert.equal(sms.messages.length, 0);
+    assert.equal(db.calls.some((call) => call.sql === MARK_QUOTE_SENT_SQL), false);
+    assert.equal(db.snapshot() != null, true);
+  });
+
+  it("does not invent a phone or a snapshot when the quote cannot be sent", async () => {
     const empty = createDb({
       quote: quoteRow(),
       lines: [lineRow({ name: "Keep the tub", option_role: "alt", option_group_id: ROOM_ID })],

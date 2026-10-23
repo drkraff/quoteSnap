@@ -18,7 +18,7 @@ All must be true before item 1.
 | Metro | USB + `npm run android` from `apps/mobile`. Same Wi-Fi as the laptop. |
 | API URL | Gitignored `apps/mobile/.env`: `EXPO_PUBLIC_API_URL=http://<LAN-IP>:3000`. Phone browser can load `http://<LAN-IP>:3000/health`. Fallback `10.0.2.2` is emulator-only. |
 | Backend | `apps/backend` `npm run dev` on 3000 with `DATABASE_URL`, `JWT_ACCESS_SECRET`, R2 keys, and either `XAI_API_KEY` (voice uses xAI unless `VOICE_PROVIDER=openai`) or `OPENAI_API_KEY` with `VOICE_PROVIDER=openai`. Unset transcription language follows the account; an account that is not Israel is English. |
-| Native modules | Photos and **Share quote** need a native rebuild that includes `expo-image-picker`, `expo-print`, and `expo-sharing` (not Expo Go). |
+| Native modules | Photos and **Send** need a native rebuild that includes `expo-image-picker`, `expo-print`, and `expo-sharing` (not Expo Go). |
 | Clean account | Prefer a new register. Hard reset: `adb shell pm clear com.quotesnap.app`. |
 
 Mark each row **pass / fail / blocked**. Note surprises in **obs**. Do not commit screenshots.
@@ -85,20 +85,20 @@ Open a **Manual Quote** or the voice draft. Native picker required.
 
 ## 5. Share PDF Assumptions; cancel does not mark sent; empty quote blocked
 
-**Share quote** is the customer file path (OS share sheet). It is **not** SMS. In-app **Send** still only queues locally.
+**Send** on a draft creates the approval link, builds the customer PDF (with **Accept this quote**), and opens the OS share sheet. It is **not** SMS. A phone number is optional. **Copy approval link** only copies that link.
 
 On a draft with at least one customer-facing line:
 
 1. Type a **Client sentence** (placeholder **Leave blank if none** is hint-only).
 2. Optional: a private (internal-only) job/line note — must **not** appear in the file.
-3. Tap **Share quote**. Open the PDF (or HTML fallback) in Files / Drive — do not send to a real customer.
+3. Tap **Send**. Open the PDF (or HTML fallback) in Files / Drive — do not send to a real customer. The file includes **Accept this quote** when the link was created.
 
 | # | Check | Result | Obs |
 |---|-------|--------|-----|
 | 5.1 | File shows a labeled **Assumptions** block with the client sentence. Empty/whitespace sentence omits the whole block (no placeholder copy) | | |
 | 5.2 | Blank prices stay blank in the file. Private notes and photos are absent | | |
 | 5.3 | After a **successful** share, history shows **Sent**. Customer phone is not required and is not invented | | |
-| 5.4 | New draft → **Share quote** → **cancel** the OS sheet. Alert: *Share was cancelled. The quote was not marked sent*. Status stays Draft, not Sent | | |
+| 5.4 | New draft → **Send** → **cancel** the OS sheet. Confirm **Not yet**. Alert: *Share was cancelled. The quote was not marked sent*. Status stays Draft, not Sent | | |
 | 5.5 | Empty quote (no customer-facing lines) → **Cannot share** / **Add at least one item before sharing**. Not marked sent | | |
 
 ---

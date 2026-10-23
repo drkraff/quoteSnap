@@ -55,7 +55,10 @@ import {
 } from '../../../src/quotes/customer-fields';
 import { repairDraftLineItems } from '../../../src/quotes/repair-draft-ids';
 import { canSend } from '../../../src/utils/quote-validation';
-import { enqueue } from '../../../src/sync/sync-queue';
+import { enqueue, processQueue } from '../../../src/sync/sync-queue';
+import { createQuoteOnServer, updateQuoteOnServer } from '../../../src/api/quotes';
+import { isConflictError } from '../../../src/api/client';
+import * as Clipboard from 'expo-clipboard';
 import { commitDraftLineEdit } from '../../../src/quotes/commit-draft-lines';
 import { isDirtyField, localDirtyWith, markDirtyField, type DirtyField } from '../../../src/sync/local-dirty';
 import { clearDurableDirtyField, resumeDurableDirtyEdits } from '../../../src/sync/local-dirty-store';
@@ -65,7 +68,6 @@ import { isOnline } from '../../../src/sync/network-monitor';
 import {
   REVIEW_BEFORE_SENDING,
   comparableLineItems,
-  sendBlockedByReview,
 } from '../../../src/sync/draft-conflict';
 import { fetchAndResolveDraftFork } from '../../../src/sync/draft-conflict-sync';
 import {
@@ -117,17 +119,30 @@ import {
   privateNoteFieldValue,
 } from '../../../src/quotes/private-notes';
 import { normalizeClientSentence } from '../../../src/quotes/client-sentence';
-import { toContractorLineItemSync } from '../../../src/quotes/customer-payload';
 import {
-  SHARE_QUOTE_ALERT_CANNOT,
   SHARE_QUOTE_ALERT_FAILED,
-  SHARE_QUOTE_EMPTY,
   SHARE_QUOTE_FAILED,
-  SHARE_QUOTE_LABEL,
   alertForFailedShare,
   hasCustomerFacingLines,
 } from '../../../src/quotes/share-customer-quote';
 import { shareCustomerQuoteAndMarkSent } from '../../../src/quotes/share-and-mark-sent';
+import {
+  COPY_APPROVAL_LINK_COPIED,
+  COPY_APPROVAL_LINK_LABEL,
+  copyApprovalMessage,
+  planCopyApprovalLink,
+} from '../../../src/quotes/copy-approval-link';
+import {
+  SEND_QUOTE_A11Y,
+  SEND_QUOTE_ALERT,
+  SEND_QUOTE_BUSY,
+  SEND_QUOTE_LABEL,
+  buildApprovalPushBody,
+  issueApprovalLink,
+  sendFailureAlert,
+  sendQuoteGate,
+  syncDraftForApproval,
+} from '../../../src/quotes/send-customer-quote';
 import {
   optionLineChrome,
 } from '../../../src/quotes/option-groups';
@@ -241,6 +256,8 @@ function DraftScreen(): JSX.Element {
   const [audioExists, setAudioExists] = useState(false);
   const [retryingVoice, setRetryingVoice] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [copyingLink, setCopyingLink] = useState(false);
+  const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flatListRef = useRef<FlatList>(null);
@@ -1258,50 +1275,141 @@ function DraftScreen(): JSX.Element {
     phoneSync.schedule({ quoteId: q.id, customerPhone: text, dirtyToken: token });
   }
 
-  async function handleSharePress(): Promise<void> {
+  function currentCustomerSource() {
+    return {
+      customerPhone: phone.trim() ? phone : null,
+      customerName: normalizeCustomerName(customerName),
+      totalCents: recalculateTotal(lineItems),
+      clientSentence: normalizeClientSentence(clientSentence),
+      exclusions: normalizeExclusions(exclusions),
+      currencyCode: locale.currencyCode,
+      vatPercent: locale.vatPercent,
+      countryCode: locale.countryCode,
+      privateNote: normalizePrivateNote(privateNote),
+      rooms,
+      photos,
+      lineItems,
+    };
+  }
+
+  async function flushDraftFields(): Promise<void> {
+    await flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
+  }
+
+  async function rememberApprovalUrl(url: string): Promise<void> {
+    const record = quoteRef.current;
+    if (!record || record.approvalUrl === url) return;
+    await database.write(async () => {
+      await record.update((row) => {
+        row.approvalUrl = url;
+      });
+    });
+  }
+
+  async function ensureServerQuote(
+    source: ReturnType<typeof currentCustomerSource>,
+  ): Promise<string> {
+    return syncDraftForApproval({
+      flush: () => processQueue(),
+      readServerId: async () => quoteRef.current?.serverId ?? null,
+      create: async () => {
+        const record = quoteRef.current;
+        if (!record) throw new Error('missing quote');
+        const pushed = buildApprovalPushBody(source);
+        const created = await createQuoteOnServer({
+          totalCents: pushed.totalCents,
+          clientKey: record.id,
+          customerPhone: pushed.customerPhone,
+          customerName: pushed.customerName,
+          clientSentence: pushed.clientSentence,
+          exclusions: pushed.exclusions,
+          privateNote: pushed.privateNote,
+        });
+        await database.write(async () => {
+          await record.update((row) => {
+            row.serverId = created.id;
+            if (created.updatedAt) row.serverRevision = created.updatedAt;
+          });
+        });
+        return created.id;
+      },
+      push: async (serverId) => {
+        const updated = await updateQuoteOnServer(serverId, buildApprovalPushBody(source));
+        const record = quoteRef.current;
+        if (!record || !updated.updatedAt) return;
+        await database.write(async () => {
+          await record.update((row) => {
+            row.serverRevision = updated.updatedAt;
+          });
+        });
+      },
+      ignorePushError: (error) =>
+        isConflictError(error) && isFrozenQuoteStatus(quoteRef.current?.status ?? ''),
+    });
+  }
+
+  async function handleSendPress(): Promise<void> {
     if (sharing) return;
-    if (!hasCustomerFacingLines(lineItems)) {
-      Alert.alert(SHARE_QUOTE_ALERT_CANNOT, SHARE_QUOTE_EMPTY);
+    await flushDraftFields();
+    const gate = sendQuoteGate({
+      customerFacingLines: hasCustomerFacingLines(lineItems),
+      needsReview,
+    });
+    if (!gate.ok) {
+      if (needsReview) setValidationError(gate.message);
+      else Alert.alert(SEND_QUOTE_ALERT, gate.message);
       return;
     }
+    const record = quoteRef.current;
+    if (!record || !draft) {
+      setValidationError('Draft not loaded — please go back and try again');
+      return;
+    }
+    if (isOnline() && record.serverId && !isFrozenQuoteStatus(record.status)) {
+      const outcome = await fetchAndResolveDraftFork({
+        quote: record,
+        draft,
+        localLines: comparableLineItems(lineItems),
+      });
+      if (outcome === 'conflict') {
+        setNeedsReview(true);
+        setValidationError(REVIEW_BEFORE_SENDING);
+        return;
+      }
+    }
     setSharing(true);
+    setCopyMessage(null);
     try {
-      await phoneSync.flush();
-      await noteSync.flush();
-      await sentenceSync.flush();
-      await nameSync.flush();
-      await exclusionsSync.flush();
-      await roomsSync.flush();
+      const source = currentCustomerSource();
+      const issued = await issueApprovalLink({
+        storedUrl: record.approvalUrl,
+        online: isOnline(),
+        phone: source.customerPhone,
+        syncDraft: () => ensureServerQuote(source),
+      });
+      if (!issued.ok) {
+        const failure = sendFailureAlert(issued.message);
+        Alert.alert(failure.title, failure.message);
+        return;
+      }
+      await rememberApprovalUrl(issued.url);
       const contractor = useAuthStore.getState().contractor;
       const { share, marked } = await shareCustomerQuoteAndMarkSent(
-        {
-          customerPhone: phone || null,
-          customerName: normalizeCustomerName(customerName),
-          totalCents: recalculateTotal(lineItems),
-          clientSentence: normalizeClientSentence(clientSentence),
-          exclusions: normalizeExclusions(exclusions),
-          currencyCode: locale.currencyCode,
-          vatPercent: locale.vatPercent,
-          countryCode: locale.countryCode,
-          privateNote: normalizePrivateNote(privateNote),
-          rooms,
-          photos,
-          lineItems,
-        },
-        quote,
+        source,
+        record,
         {
           displayName: contractor?.displayName,
           trade: contractor?.trade,
           phone: contractor?.phone,
           email: contractor?.email,
-          quoteId: quote?.id,
-          issuedAt: quote?.createdAt,
-          approvalUrl: quote?.approvalUrl,
+          quoteId: record.id,
+          issuedAt: record.createdAt,
+          approvalUrl: issued.url,
         },
       );
       if (!share.ok) {
-        const alert = alertForFailedShare(share);
-        Alert.alert(alert.title, alert.message);
+        const failure = alertForFailedShare(share);
+        Alert.alert(failure.title, failure.message);
         return;
       }
       if (marked === 'sent') {
@@ -1314,66 +1422,54 @@ function DraftScreen(): JSX.Element {
     }
   }
 
-  async function handleSendPress(): Promise<void> {
-    await flushDraftFieldSyncs([phoneSync, noteSync, sentenceSync, nameSync, exclusionsSync, roomsSync]);
-    if (!quote || !draft) {
-      setValidationError('Draft not loaded — please go back and try again');
-      return;
-    }
-    if (sendBlockedByReview(needsReview)) {
-      setValidationError(REVIEW_BEFORE_SENDING);
-      return;
-    }
-    if (rejectFrozenMoneyWrite()) return;
-    if (!canSend(lineItems.length, phone)) {
-      if (lineItems.length === 0) {
-        setValidationError('Add at least one item before sending');
-      } else {
-        setValidationError('Enter a valid phone number to continue');
-      }
-      return;
-    }
-    if (isOnline() && quote.serverId) {
-      const outcome = await fetchAndResolveDraftFork({
-        quote,
-        draft,
-        localLines: comparableLineItems(lineItems),
+  async function handleCopyApprovalLink(): Promise<void> {
+    if (copyingLink || sharing) return;
+    setCopyingLink(true);
+    setCopyMessage(null);
+    try {
+      await flushDraftFields();
+      const record = quoteRef.current;
+      const plan = planCopyApprovalLink({
+        storedUrl: record?.approvalUrl,
+        serverId: record?.serverId,
+        online: isOnline(),
       });
-      if (outcome === 'conflict') {
-        setNeedsReview(true);
-        setValidationError(REVIEW_BEFORE_SENDING);
+      if (plan.action === 'copy') {
+        await Clipboard.setStringAsync(plan.url);
+        setCopyMessage(copyApprovalMessage(plan));
         return;
       }
-      if (outcome === 'frozen') {
-        setValidationError(FROZEN_QUOTE_WRITE_MESSAGE);
+      const gate = sendQuoteGate({
+        customerFacingLines: hasCustomerFacingLines(lineItems),
+        needsReview,
+      });
+      if (!gate.ok) {
+        setCopyMessage(gate.message);
         return;
       }
-    }
-    await database.write(async () => {
-      await quote.update((r) => {
-        r.status = 'draft_queued';
+      if (plan.action !== 'request' && !(plan.action === 'need_sync' && isOnline())) {
+        setCopyMessage(copyApprovalMessage(plan));
+        return;
+      }
+      const source = currentCustomerSource();
+      const issued = await issueApprovalLink({
+        storedUrl: null,
+        online: true,
+        phone: source.customerPhone,
+        syncDraft: () => ensureServerQuote(source),
       });
-    });
-    await enqueue({
-      entityType: 'quote',
-      entityId: quote.id,
-      action: 'update',
-      payload: {
-        status: 'draft_queued',
-        customerPhone: phone,
-        totalCents: recalculateTotal(lineItems),
-        // Contractor PUT may include private notes so they persist. Phase 6
-        // SMS/PDF/approval MUST use toCustomerQuotePayload (allowlist).
-        privateNote: normalizePrivateNote(privateNote),
-        clientSentence: normalizeClientSentence(clientSentence),
-        customerName: normalizeCustomerName(customerName),
-        exclusions: normalizeExclusions(exclusions),
-        rooms,
-        lineItems: lineItems.map(toContractorLineItemSync),
-      },
-    });
-    // Phase 6 wires the actual SMS send — navigate back to quotes list
-    router.back();
+      if (!issued.ok) {
+        setCopyMessage(issued.message);
+        return;
+      }
+      await rememberApprovalUrl(issued.url);
+      await Clipboard.setStringAsync(issued.url);
+      setCopyMessage(COPY_APPROVAL_LINK_COPIED);
+    } catch {
+      setCopyMessage(copyApprovalMessage({ action: 'failed' }));
+    } finally {
+      setCopyingLink(false);
+    }
   }
 
   const headerMenu = useQuoteScreenChrome({
@@ -1409,7 +1505,9 @@ function DraftScreen(): JSX.Element {
     );
   }
 
-  const sendEnabled = canSend(lineItems.length, phone) && !needsReview;
+  const sendEnabled = canSend(lineItems.length)
+    && hasCustomerFacingLines(lineItems)
+    && !needsReview;
   const subtotalCents = recalculateTotal(lineItems);
   const vatTotals = quoteVatTotals(subtotalCents, locale.vatPercent);
   const subtotalDisplay = formatMoneyCents(subtotalCents, locale.currencyCode);
@@ -1810,19 +1908,25 @@ function DraftScreen(): JSX.Element {
         contentContainerStyle={{ paddingBottom: quoteScrollPadding(insets.bottom) }}
       />
 
+      {copyMessage ? (
+        <Text style={styles.copyMessage} accessibilityLiveRegion="polite">
+          {copyMessage}
+        </Text>
+      ) : null}
       <QuoteActionBar bottomInset={insets.bottom}>
         <FilledAction
-          testID="draft-share"
-          label={SHARE_QUOTE_LABEL}
-          onPress={() => { void handleSharePress(); }}
-          disabled={sharing}
+          testID="draft-send"
+          label={sharing ? SEND_QUOTE_BUSY : SEND_QUOTE_LABEL}
+          accessibilityLabel={SEND_QUOTE_A11Y}
+          onPress={() => { void handleSendPress(); }}
+          disabled={sharing || !sendEnabled}
         />
         <TextAction
-          testID="draft-send"
-          label="Send Quote"
-          accessibilityLabel="Send quote to customer"
-          onPress={() => { void handleSendPress(); }}
-          disabled={!sendEnabled}
+          testID="draft-copy-approval"
+          label={copyingLink ? 'Copying…' : COPY_APPROVAL_LINK_LABEL}
+          accessibilityLabel={COPY_APPROVAL_LINK_LABEL}
+          onPress={() => { void handleCopyApprovalLink(); }}
+          disabled={copyingLink || sharing}
         />
       </QuoteActionBar>
 
@@ -2152,6 +2256,14 @@ const styles = StyleSheet.create({
     fontWeight: typography.label.fontWeight,
     lineHeight: typography.label.lineHeight,
     color: colors.errorText,
+  },
+  copyMessage: {
+    fontSize: typography.label.fontSize,
+    lineHeight: typography.label.lineHeight,
+    color: colors.mutedText,
+    textAlign: 'center',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
   },
 });
 

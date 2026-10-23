@@ -48,6 +48,7 @@ function fakeShareDeps(overrides: Partial<ShareCustomerQuoteDeps> = {}): ShareCu
     cacheDirectory: 'file:///cache/',
     writeTextFile: jest.fn(async () => undefined),
     copyFile: jest.fn(async () => undefined),
+    platform: 'ios',
     ...overrides,
   };
 }
@@ -99,6 +100,7 @@ describe('shareCustomerQuoteAndMarkSent', () => {
           }),
         }),
         markSent,
+        confirmSent: async () => false,
       },
     );
 
@@ -195,7 +197,7 @@ describe('shareCustomerQuoteAndMarkSent', () => {
       },
     );
 
-    expect(result.share).toEqual({ ok: true, kind: 'pdf' });
+    expect(result.share).toEqual({ ok: true, kind: 'pdf', delivery: 'shared' });
     expect(result.marked).toBe('sent');
     expect(markSent).toHaveBeenCalledTimes(1);
     const snapshot = markSent.mock.calls[0]![2];
@@ -218,7 +220,7 @@ describe('shareCustomerQuoteAndMarkSent', () => {
       { shareDeps: fakeShareDeps(), markSent },
     );
 
-    expect(result.share).toEqual({ ok: true, kind: 'pdf' });
+    expect(result.share).toEqual({ ok: true, kind: 'pdf', delivery: 'shared' });
     expect(result.marked).toBe('noop');
     expect(markSent).toHaveBeenCalledTimes(1);
     expect(quote.status).toBe('sent');
@@ -234,7 +236,7 @@ describe('shareCustomerQuoteAndMarkSent', () => {
       quote as unknown as never,
       {},
       {
-        shareDeps: fakeShareDeps(),
+        shareDeps: fakeShareDeps({ platform: 'android' }),
         markSent,
         confirmSent: async () => false,
       },
@@ -251,11 +253,11 @@ describe('shareCustomerQuoteAndMarkSent', () => {
     expect(quote.sentAt).toBeNull();
   });
 
-  it('does not ask to confirm after cancel or empty share', async () => {
+  it('asks before marking sent when the share sheet is cancelled', async () => {
     const quote = makeQuote();
-    const confirmSent = jest.fn(async () => true);
+    const confirmSent = jest.fn(async () => false);
     const markSent = jest.fn(async (): Promise<MarkQuoteSentAfterShareResult> => 'sent');
-    await shareCustomerQuoteAndMarkSent(
+    const result = await shareCustomerQuoteAndMarkSent(
       sourceWithLine,
       quote as unknown as never,
       {},
@@ -269,21 +271,82 @@ describe('shareCustomerQuoteAndMarkSent', () => {
         confirmSent,
       },
     );
-    expect(confirmSent).not.toHaveBeenCalled();
+    expect(confirmSent).toHaveBeenCalledTimes(1);
     expect(markSent).not.toHaveBeenCalled();
+    expect(result.marked).toBe('skipped');
+    expect(result.share).toEqual({
+      ok: false,
+      reason: 'cancelled',
+      message: SHARE_QUOTE_CANCELLED,
+    });
+  });
+
+  it('marks sent when the contractor confirms a cancelled share', async () => {
+    const quote = makeQuote();
+    const markSent = jest.fn(async (): Promise<MarkQuoteSentAfterShareResult> => {
+      quote.status = 'sent';
+      return 'sent';
+    });
+    const result = await shareCustomerQuoteAndMarkSent(
+      sourceWithLine,
+      quote as unknown as never,
+      {},
+      {
+        shareDeps: fakeShareDeps({
+          shareFile: jest.fn(async () => {
+            throw new Error('User did not share');
+          }),
+        }),
+        markSent,
+        confirmSent: async () => true,
+      },
+    );
+    expect(result.share).toEqual({ ok: true, kind: 'pdf', delivery: 'shared' });
+    expect(result.marked).toBe('sent');
+    expect(markSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask when the share completed', async () => {
+    const quote = makeQuote();
+    const confirmSent = jest.fn(async () => false);
+    const markSent = jest.fn(async (): Promise<MarkQuoteSentAfterShareResult> => 'sent');
+    await shareCustomerQuoteAndMarkSent(
+      sourceWithLine,
+      quote as unknown as never,
+      {},
+      { shareDeps: fakeShareDeps({ platform: 'ios' }), markSent, confirmSent },
+    );
+    expect(confirmSent).not.toHaveBeenCalled();
+    expect(markSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask after an empty quote or a share API failure', async () => {
+    const confirmSent = jest.fn(async () => true);
+    await shareCustomerQuoteAndMarkSent(
+      { customerPhone: null, totalCents: 0, lineItems: [] },
+      makeQuote() as unknown as never,
+      {},
+      { shareDeps: fakeShareDeps(), confirmSent },
+    );
+    await shareCustomerQuoteAndMarkSent(
+      sourceWithLine,
+      makeQuote() as unknown as never,
+      {},
+      {
+        shareDeps: fakeShareDeps({
+          shareFile: jest.fn(async () => {
+            throw new Error('Another share request is being processed now');
+          }),
+        }),
+        confirmSent,
+      },
+    );
+    expect(confirmSent).not.toHaveBeenCalled();
   });
 });
 
 describe('defaultConfirmShareSent', () => {
-  it('skips the prompt on iOS where cancel already throws', async () => {
-    const alert = jest.fn();
-    await expect(defaultConfirmShareSent({ platform: 'ios', alert: alert as never })).resolves.toBe(
-      true,
-    );
-    expect(alert).not.toHaveBeenCalled();
-  });
-
-  it('asks on Android and treats Not yet as cancel', async () => {
+  it('asks on every platform and treats Not yet as cancel', async () => {
     const alert = jest.fn(
       (
         _title: string,
@@ -293,9 +356,7 @@ describe('defaultConfirmShareSent', () => {
         buttons.find((button) => button.text === SHARE_QUOTE_CONFIRM_SENT_NO)?.onPress?.();
       },
     );
-    await expect(
-      defaultConfirmShareSent({ platform: 'android', alert: alert as never }),
-    ).resolves.toBe(false);
+    await expect(defaultConfirmShareSent({ alert: alert as never })).resolves.toBe(false);
     expect(alert).toHaveBeenCalledWith(
       SHARE_QUOTE_CONFIRM_SENT_TITLE,
       SHARE_QUOTE_CONFIRM_SENT_BODY,
@@ -307,7 +368,7 @@ describe('defaultConfirmShareSent', () => {
     );
   });
 
-  it('asks on Android and treats I sent it as confirm', async () => {
+  it('treats I sent it as confirm', async () => {
     const alert = jest.fn(
       (
         _title: string,
@@ -317,8 +378,8 @@ describe('defaultConfirmShareSent', () => {
         buttons.find((button) => button.text === SHARE_QUOTE_CONFIRM_SENT_YES)?.onPress?.();
       },
     );
-    await expect(
-      defaultConfirmShareSent({ platform: 'android', alert: alert as never }),
-    ).resolves.toBe(true);
+    await expect(defaultConfirmShareSent({ platform: 'ios', alert: alert as never })).resolves.toBe(
+      true,
+    );
   });
 });

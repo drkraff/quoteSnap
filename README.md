@@ -11,7 +11,7 @@ You need the APK link from the person running the test. You do not need a Google
 3. Open Vela.
 4. Create an account.
 5. On the first screen, choose **United States**. That sets US dollars, feet for cable, hours for labor, and **Sales tax** at 0%. Type a different sales tax percent if you need one, then continue. **Israel** is the other choice (shekels, meters, 18% VAT).
-6. Pick your trade and hourly rate, then make a quote. **Share quote** builds a PDF in dollars with the sales tax label.
+6. Pick your trade and hourly rate, then make a quote. **Send** builds a PDF in dollars with the sales tax label and an **Accept this quote** link.
 
 The test build does not send text messages and does not take payment.
 

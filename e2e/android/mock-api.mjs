@@ -462,6 +462,41 @@ async function handle(req, res) {
     send(res, 200, { quote: quoteJson(quote), lineItems: quote.lineItems });
     return;
   }
+  const sendMatch = /^\/quotes\/([^/]+)\/send$/.exec(pathname);
+  if (sendMatch && method === 'POST') {
+    const quote = quotes.get(sendMatch[1]);
+    if (!quote || quote.contractorId !== user.id) {
+      send(res, 404, { error: 'Quote not found' });
+      return;
+    }
+    const facing = (quote.lineItems ?? []).filter((line) => line.optionRole !== 'alt');
+    if (facing.length === 0) {
+      send(res, 400, { error: 'Add at least one item before sending' });
+      return;
+    }
+    if (quote.approvalToken) {
+      send(res, 409, { error: 'Quote snapshot already exists' });
+      return;
+    }
+    quote.approvalToken = randomUUID().replace(/-/g, '');
+    const linkOnly = body.linkOnly === true;
+    const phone = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
+    if (!linkOnly) {
+      quote.status = 'sent';
+      quote.sentAt = quote.sentAt ?? nowIso();
+      if (phone) quote.customerPhone = phone;
+    }
+    send(res, 201, {
+      quoteId: quote.id,
+      status: linkOnly ? quote.status : 'sent',
+      sentAt: quote.sentAt,
+      expiresAt: nowIso(),
+      sms: { mode: 'dry-run' },
+      approvalUrl: `http://10.0.2.2:3000/q/${quote.approvalToken}`,
+    });
+    return;
+  }
+
   if (quoteMatch && method === 'PUT') {
     const quote = quotes.get(quoteMatch[1]);
     if (!quote || quote.contractorId !== user.id) {
@@ -662,6 +697,22 @@ async function runSelfTest(port) {
   if (line?.quantity !== 3 || line?.roomId !== roomId) {
     throw new Error(`synced quote missing edit ${JSON.stringify(quotesBody)}`);
   }
+
+  const sent = await fetch(`${base}/quotes/${uploaded.quoteId}/send`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ linkOnly: true }),
+  });
+  const sentBody = await sent.json();
+  if (sent.status !== 201 || typeof sentBody.approvalUrl !== 'string' || sentBody.status === 'sent') {
+    throw new Error(`send should mint a link without marking sent ${sent.status} ${JSON.stringify(sentBody)}`);
+  }
+  const again = await fetch(`${base}/quotes/${uploaded.quoteId}/send`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ linkOnly: true }),
+  });
+  if (again.status !== 409) throw new Error(`second send ${again.status}`);
   console.log('mock-api self-test ok');
 }
 
