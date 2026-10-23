@@ -10,8 +10,6 @@ export const COPY_APPROVAL_LINK_NEED_SYNC =
   'This quote has not synced yet. Connect, then try again.';
 export const COPY_APPROVAL_LINK_OFFLINE =
   'Connect to the internet to copy the approval link.';
-export const COPY_APPROVAL_LINK_NEED_PHONE =
-  'Add a valid customer phone on the draft, then try again.';
 export const COPY_APPROVAL_LINK_ALREADY =
   'This quote already has an approval link, but it is not on this phone. The link cannot be created again.';
 export const COPY_APPROVAL_LINK_FAILED = 'Could not copy the approval link. Try again.';
@@ -20,12 +18,14 @@ export type CopyApprovalPlan =
   | { action: 'copy'; url: string }
   | { action: 'need_sync' }
   | { action: 'offline' }
-  | { action: 'need_phone' }
   | { action: 'request' }
   | { action: 'already_issued' }
   | { action: 'failed' };
 
-/** Same phone rule as POST /quotes/:id/send. Does not invent a number. */
+/**
+ * A phone is optional on send (no SMS). When one is present it must still be
+ * a real number — this does not invent one.
+ */
 export function approvalPhoneOk(phone: string | null | undefined): boolean {
   if (typeof phone !== 'string') return false;
   const trimmed = phone.trim();
@@ -38,14 +38,12 @@ export function planCopyApprovalLink(input: {
   storedUrl?: string | null;
   serverId?: string | null;
   online: boolean;
-  phone: string | null | undefined;
 }): CopyApprovalPlan {
   const stored = input.storedUrl?.trim() ?? '';
   if (stored !== '') return { action: 'copy', url: stored };
   const serverId = input.serverId?.trim() ?? '';
   if (serverId === '') return { action: 'need_sync' };
   if (!input.online) return { action: 'offline' };
-  if (!approvalPhoneOk(input.phone)) return { action: 'need_phone' };
   return { action: 'request' };
 }
 
@@ -67,8 +65,6 @@ export function copyApprovalMessage(plan: CopyApprovalPlan): string | null {
       return COPY_APPROVAL_LINK_NEED_SYNC;
     case 'offline':
       return COPY_APPROVAL_LINK_OFFLINE;
-    case 'need_phone':
-      return COPY_APPROVAL_LINK_NEED_PHONE;
     case 'already_issued':
       return COPY_APPROVAL_LINK_ALREADY;
     case 'failed':

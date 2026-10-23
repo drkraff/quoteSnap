@@ -55,7 +55,7 @@ Checkboxes mean “accepted as in-scope and (if checked) implemented in code,”
 - [x] **REVIEW-03**: Contractor can remove a line item from the draft
 - [x] **REVIEW-04**: Contractor can add a catalog item manually to the draft
 - [x] **REVIEW-05**: Draft auto-saves locally on every edit (no data loss on crash or background kill)
-- [x] **REVIEW-06**: Pre-send validation checks that the draft has at least one line item and a valid customer phone number before allowing in-app Send (Share quote does not require a phone and is not SMS-01)
+- [x] **REVIEW-06**: Pre-send validation checks that the draft has at least one customer-facing line and no review flag before **Send**. A customer phone is optional (Send does not text anyone). Quote detail **Share quote** is a re-share of the file and is not SMS-01.
 
 ### SMS Delivery and Customer Approval
 

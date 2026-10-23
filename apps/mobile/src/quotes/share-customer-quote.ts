@@ -7,6 +7,7 @@
 import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 import {
   CUSTOMER_QUOTE_FILENAME_HTML,
   CUSTOMER_QUOTE_FILENAME_PDF,
@@ -22,9 +23,9 @@ export const SHARE_QUOTE_LABEL = 'Share quote';
 export const SHARE_QUOTE_EMPTY = 'Add at least one item before sharing';
 export const SHARE_QUOTE_UNAVAILABLE = 'Sharing is not available on this device';
 export const SHARE_QUOTE_CANCELLED =
-  'Share was cancelled. The quote was not marked sent — tap Share quote to try again.';
+  'Share was cancelled. The quote was not marked sent.';
 export const SHARE_QUOTE_FAILED =
-  'The quote could not be shared. It was not marked sent — tap Share quote to try again.';
+  'The quote could not be shared. It was not marked sent.';
 
 export const SHARE_QUOTE_CONFIRM_SENT_TITLE = 'Mark quote sent?';
 export const SHARE_QUOTE_CONFIRM_SENT_BODY =
@@ -36,8 +37,15 @@ export const SHARE_QUOTE_ALERT_CANNOT = 'Cannot share';
 export const SHARE_QUOTE_ALERT_CANCELLED = 'Share cancelled';
 export const SHARE_QUOTE_ALERT_FAILED = 'Could not share';
 
+/**
+ * `shared` means the OS reported a completed share (iOS).
+ * `unknown` means the sheet closed without saying whether the file was sent
+ * (Android resolves even when the contractor dismisses it).
+ */
+export type ShareDelivery = 'shared' | 'unknown';
+
 export type ShareCustomerQuoteResult =
-  | { ok: true; kind: 'pdf' | 'html' }
+  | { ok: true; kind: 'pdf' | 'html'; delivery: ShareDelivery }
   | { ok: false; reason: 'empty' | 'unavailable' | 'failed' | 'cancelled'; message: string };
 
 export type ShareCustomerQuoteDeps = {
@@ -50,6 +58,8 @@ export type ShareCustomerQuoteDeps = {
   cacheDirectory: string | null;
   writeTextFile: (uri: string, contents: string) => Promise<void>;
   copyFile: (from: string, to: string) => Promise<void>;
+  /** Defaults to the current OS. Android share results are `unknown`. */
+  platform?: string;
 };
 
 export function defaultShareCustomerQuoteDeps(): ShareCustomerQuoteDeps {
@@ -60,7 +70,12 @@ export function defaultShareCustomerQuoteDeps(): ShareCustomerQuoteDeps {
     cacheDirectory: FileSystem.cacheDirectory,
     writeTextFile: (uri, contents) => FileSystem.writeAsStringAsync(uri, contents),
     copyFile: (from, to) => FileSystem.copyAsync({ from, to }),
+    platform: Platform.OS,
   };
+}
+
+export function shareDeliveryForPlatform(platform: string | undefined): ShareDelivery {
+  return (platform ?? Platform.OS) === 'android' ? 'unknown' : 'shared';
 }
 
 export function hasCustomerFacingLines(
@@ -140,6 +155,7 @@ export async function shareCustomerQuote(
 
   const doc = customerQuoteToDocument(payload, brand);
   const cache = deps.cacheDirectory;
+  const delivery = shareDeliveryForPlatform(deps.platform);
 
   try {
     const printed = await deps.printToPdf(doc.html);
@@ -155,7 +171,7 @@ export async function shareCustomerQuote(
         dialogTitle: SHARE_QUOTE_LABEL,
         UTI: 'com.adobe.pdf',
       });
-      return { ok: true, kind: 'pdf' };
+      return { ok: true, kind: 'pdf', delivery };
     } catch (shareError) {
       // Share sheet was shown — do not open a second HTML sheet, and do not
       // treat cancel/fail as success (mark-sent must not run).
@@ -177,7 +193,7 @@ export async function shareCustomerQuote(
         dialogTitle: SHARE_QUOTE_LABEL,
         UTI: 'public.html',
       });
-      return { ok: true, kind: 'html' };
+      return { ok: true, kind: 'html', delivery };
     } catch (shareError) {
       return resultFromShareError(shareError);
     }

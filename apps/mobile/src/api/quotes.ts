@@ -142,10 +142,20 @@ export async function updateQuoteOnServer(
   return data.quote;
 }
 
-export async function sendQuoteForApproval(serverId: string, customerPhone: string): Promise<{
+export type ApprovalSendBody = {
+  customerPhone?: string;
+  /** Create the approval link without marking the quote sent or logging SMS. */
+  linkOnly?: boolean;
+};
+
+export async function sendQuoteForApproval(
+  serverId: string,
+  body: ApprovalSendBody = {},
+): Promise<{
   approvalUrl?: string;
+  status?: string;
 }> {
-  return apiClient.post(`/quotes/${serverId}/send`, { customerPhone });
+  return apiClient.post(`/quotes/${serverId}/send`, body);
 }
 
 export async function archiveQuote(serverId: string): Promise<void> {

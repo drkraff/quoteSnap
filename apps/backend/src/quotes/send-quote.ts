@@ -25,7 +25,6 @@ import {
 import type { SmsSender } from "./sms-sender.js";
 import { parseCountryCode, parseVatPercent } from "../money/currency.js";
 
-export const SEND_PHONE_REQUIRED_ERROR = "A customer phone number is required to send";
 export const SEND_PHONE_INVALID_ERROR =
   "customer phone must be 20 characters or fewer and include 7 to 15 digits";
 export const SEND_EMPTY_QUOTE_ERROR = "Add at least one item before sending";
@@ -68,11 +67,14 @@ export const INSERT_APPROVAL_TOKEN_SQL = `INSERT INTO quote_approval_tokens (
   ) VALUES ($1, $2, $3, $4)
   RETURNING expires_at`;
 
-/** Status and phone only. Line items and totals stay on the existing rows. */
+/**
+ * Status and phone only. Line items and totals stay on the existing rows.
+ * A null phone does not clear a stored number and does not invent one.
+ */
 export const MARK_QUOTE_SENT_SQL = `UPDATE quotes
   SET status = 'sent',
       sent_at = COALESCE(sent_at, $3),
-      customer_phone = $4
+      customer_phone = COALESCE($4, customer_phone)
   WHERE id = $1
     AND contractor_id = $2
     AND status IN ('draft_local', 'draft_queued', 'ai_failed', 'sent')
@@ -80,7 +82,7 @@ export const MARK_QUOTE_SENT_SQL = `UPDATE quotes
 
 export type SendQuoteJson = {
   quoteId: string;
-  status: "sent";
+  status: string;
   sentAt: string | null;
   expiresAt: string;
   sms: { mode: "dry-run" };
@@ -91,15 +93,23 @@ export type SendQuoteOutcome =
   | { status: 400 | 404 | 409; json: { error: string } }
   | { status: 201; json: SendQuoteJson };
 
+/**
+ * Phone is optional. Send does not text the customer — the contractor shares
+ * a PDF. Blank means no phone. A non-blank value must still be a real number;
+ * this does not invent one.
+ */
 export function parseCustomerPhoneForSend(
   value: unknown,
-): { ok: true; phone: string } | { ok: false; error: string } {
+): { ok: true; phone: string | null } | { ok: false; error: string } {
+  if (value == null) {
+    return { ok: true, phone: null };
+  }
   if (typeof value !== "string") {
-    return { ok: false, error: SEND_PHONE_REQUIRED_ERROR };
+    return { ok: false, error: SEND_PHONE_INVALID_ERROR };
   }
   const phone = value.trim();
   if (phone.length === 0) {
-    return { ok: false, error: SEND_PHONE_REQUIRED_ERROR };
+    return { ok: true, phone: null };
   }
   if (phone.length > 20) {
     return { ok: false, error: SEND_PHONE_INVALID_ERROR };
@@ -114,11 +124,16 @@ export function parseCustomerPhoneForSend(
 export function resolveSendPhone(
   bodyPhone: unknown,
   stored: string | null,
-): { ok: true; phone: string } | { ok: false; error: string } {
+): { ok: true; phone: string | null } | { ok: false; error: string } {
   if (bodyPhone !== undefined && bodyPhone !== null) {
     return parseCustomerPhoneForSend(bodyPhone);
   }
   return parseCustomerPhoneForSend(stored);
+}
+
+/** Mint the approval link without flipping status or calling the SMS logger. */
+export function linkOnlyRequested(body: Record<string, unknown>): boolean {
+  return body.linkOnly === true;
 }
 
 function asBodyObject(body: unknown): Record<string, unknown> {
@@ -130,6 +145,7 @@ function asBodyObject(body: unknown): Record<string, unknown> {
 
 export function sendQuoteJson(args: {
   quoteId: string;
+  status?: string;
   sentAt: Date | null;
   expiresAt: Date;
   approvalUrl: string;
@@ -137,7 +153,7 @@ export function sendQuoteJson(args: {
 }): SendQuoteJson {
   const json: SendQuoteJson = {
     quoteId: args.quoteId,
-    status: "sent",
+    status: args.status ?? "sent",
     sentAt: args.sentAt ? args.sentAt.toISOString() : null,
     expiresAt: args.expiresAt.toISOString(),
     sms: { mode: args.smsMode },
@@ -223,6 +239,7 @@ export async function sendQuoteForApproval(
   if (!phone.ok) {
     return { status: 400, json: { error: phone.error } };
   }
+  const linkOnly = linkOnlyRequested(body);
 
   const saved = await insertQuoteSnapshotOnce(queryFn, {
     quoteId: args.quoteId,
@@ -245,37 +262,48 @@ export async function sendQuoteForApproval(
     expiresAt,
   ]);
 
-  const marked = await queryFn(MARK_QUOTE_SENT_SQL, [
-    args.quoteId,
-    args.contractorId,
-    args.now,
-    phone.phone,
-  ]);
-  if (marked.rows.length === 0) {
-    // Throw so withTransaction rolls the snapshot and token back.
-    throw new Error(QUOTE_NOT_SENDABLE_ERROR);
+  let status: string = quote.status;
+  let sentAt = asDate(quote.sent_at);
+  if (!linkOnly) {
+    const marked = await queryFn(MARK_QUOTE_SENT_SQL, [
+      args.quoteId,
+      args.contractorId,
+      args.now,
+      phone.phone,
+    ]);
+    if (marked.rows.length === 0) {
+      // Throw so withTransaction rolls the snapshot and token back.
+      throw new Error(QUOTE_NOT_SENDABLE_ERROR);
+    }
+    const markedRow = marked.rows[0] as {
+      id: string;
+      status: string;
+      sent_at: Date | string | null;
+    };
+    status = markedRow.status;
+    sentAt = asDate(markedRow.sent_at);
   }
-  const markedRow = marked.rows[0] as {
-    id: string;
-    status: string;
-    sent_at: Date | string | null;
-  };
 
   const approvalUrl = buildApprovalUrl(args.publicBaseUrl, rawToken);
-  const sms = await args.sender.sendQuoteLink({
-    toPhone: phone.phone,
-    approvalUrl,
-    quoteId: args.quoteId,
-  });
+  // No phone means no SMS. linkOnly is the PDF share path: the link is for
+  // the file, and status stays put until the contractor actually shares.
+  if (!linkOnly && phone.phone) {
+    await args.sender.sendQuoteLink({
+      toPhone: phone.phone,
+      approvalUrl,
+      quoteId: args.quoteId,
+    });
+  }
 
   return {
     status: 201,
     json: sendQuoteJson({
       quoteId: args.quoteId,
-      sentAt: asDate(markedRow.sent_at),
+      status,
+      sentAt,
       expiresAt,
       approvalUrl,
-      smsMode: sms.mode,
+      smsMode: "dry-run",
     }),
   };
 }

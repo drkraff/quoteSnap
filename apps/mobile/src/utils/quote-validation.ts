@@ -1,5 +1,7 @@
-export function canSend(itemCount: number, phone: string): boolean {
-  if (itemCount < 1) return false;
-  const digits = phone.replace(/\D/g, '');
-  return digits.length >= 10;
+/**
+ * In-app Send needs at least one line. A customer phone is not required:
+ * Send shares a PDF and does not text the customer.
+ */
+export function canSend(itemCount: number): boolean {
+  return itemCount >= 1;
 }

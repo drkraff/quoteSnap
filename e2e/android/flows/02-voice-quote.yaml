@@ -64,7 +64,7 @@ appId: com.quotesnap.app
     visible: ".*\\$255\\.00"
     timeout: 10000
 # Reopen from Quotes. The last line has to sit fully on screen and accept a tap.
-# Share quote stays in the bottom row, so it is visible, but it must not cover
+# Send stays in the bottom row, so it is visible, but it must not cover
 # the line total.
 - tapOn:
     id: quote-header-back
@@ -94,7 +94,7 @@ appId: com.quotesnap.app
 - tapOn:
     id: draft-line-last-total
 - assertVisible:
-    id: draft-share
+    id: draft-send
 - takeScreenshot: 10-quote-ready
 - takeScreenshot: 11-lines
 # The stub already places the line in Kitchen. Typing a room name opens the
@@ -123,8 +123,8 @@ appId: com.quotesnap.app
 - takeScreenshot: 14-synced
 # Totals scroll with the quote and sit at the end of the list, so they cannot
 # be centered. On a 360x740 dp phone (Galaxy S8+) the old footer covered them.
-# Share quote and Send Quote stay in the slim bottom row, on screen together
-# with the totals. The flow does not tap Send.
+# Send and Copy approval link stay in the slim bottom row, on screen together
+# with the totals. The flow taps Send.
 - scrollUntilVisible:
     element:
       id: quote-totals
@@ -137,11 +137,14 @@ appId: com.quotesnap.app
 - assertVisible:
     id: draft-send
 - extendedWaitUntil:
-    visible: "Share quote"
+    visible: "Send"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Copy approval link"
     timeout: 10000
 - takeScreenshot: 14b-totals
 - tapOn:
-    id: draft-share
+    id: draft-send
 - extendedWaitUntil:
     visible: "Vela-quote\\.(pdf|html)|Bluetooth|Nearby|Quick Share|Messages|Print|Drive|Gmail|Sharing"
     timeout: 40000

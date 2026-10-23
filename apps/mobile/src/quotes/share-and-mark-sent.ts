@@ -1,15 +1,13 @@
 /**
- * Share the customer PDF/HTML, then mark `sent` only if the share succeeded.
- * Cancel, empty, unavailable, and share-API failure skip mark-sent (SYNC-06
- * freeze must not apply to a quote the plumber never actually shared).
- * Already-sent re-share is allowed; mark-sent is a no-op and does not rewrite
- * the snapshot. Not Twilio / Phase 6 SMS.
- *
- * Android share sheets resolve even when the plumber closes them, so we ask
- * before freezing. iOS cancel throws and skips this prompt.
+ * Share the customer PDF/HTML, then mark `sent` when the share is known to
+ * have completed. A cancelled sheet, or an unknown result (Android resolves
+ * even when the sheet is dismissed), asks "Mark quote sent?" first.
+ * Empty, unavailable, and share-API failure skip that prompt and skip
+ * mark-sent. Already-sent re-share is a no-op and does not rewrite sent_at.
+ * Not Twilio.
  */
 
-import { Alert, Platform } from 'react-native';
+import { Alert } from 'react-native';
 import type { Quote } from '../db/models/quote';
 import type { CustomerDocumentBrand } from './customer-document';
 import type { CustomerQuoteSource } from './customer-payload';
@@ -55,14 +53,13 @@ export type ConfirmShareSentDeps = {
   alert?: typeof Alert.alert;
 };
 
-/** Android cannot tell share-sheet cancel from send. iOS cancel already throws. */
+/**
+ * Ask only after a cancelled or unknown share. A known success does not call
+ * this. Both platforms show the same prompt when it is called.
+ */
 export function defaultConfirmShareSent(
   deps: ConfirmShareSentDeps = {},
 ): Promise<boolean> {
-  const platform = deps.platform ?? Platform.OS;
-  if (platform !== 'android') {
-    return Promise.resolve(true);
-  }
   const alert = deps.alert ?? ((...args: Parameters<typeof Alert.alert>) => Alert.alert(...args));
   return new Promise((resolve) => {
     alert(
@@ -84,6 +81,12 @@ export function defaultConfirmShareSent(
   });
 }
 
+/** Confirmation is for a dismiss that might still have sent the file. */
+export function shareNeedsSentConfirmation(share: ShareCustomerQuoteResult): boolean {
+  if (!share.ok) return share.reason === 'cancelled';
+  return share.delivery === 'unknown';
+}
+
 export async function shareCustomerQuoteAndMarkSent(
   source: CustomerQuoteSource,
   quote: Quote | null | undefined,
@@ -95,13 +98,14 @@ export async function shareCustomerQuoteAndMarkSent(
     brand,
     options.shareDeps ?? defaultShareCustomerQuoteDeps(),
   );
-  if (!share.ok) {
+  if (!share.ok && share.reason !== 'cancelled') {
     return { share, marked: 'skipped' };
   }
   if (!quote) {
     return { share, marked: 'skipped' };
   }
-  if (shouldMarkQuoteSentAfterShare(quote.status)) {
+  let confirmedShare = share;
+  if (shouldMarkQuoteSentAfterShare(quote.status) && shareNeedsSentConfirmation(share)) {
     const confirmSent = options.confirmSent ?? defaultConfirmShareSent;
     const confirmed = await confirmSent();
     if (!confirmed) {
@@ -114,8 +118,11 @@ export async function shareCustomerQuoteAndMarkSent(
         marked: 'skipped',
       };
     }
+    if (!share.ok) {
+      confirmedShare = { ok: true, kind: 'pdf', delivery: 'shared' };
+    }
   }
   const markSent = options.markSent ?? markQuoteSentAfterShare;
   const marked = await markSent(quote, options.now, shareSentSnapshotFromSource(source));
-  return { share, marked };
+  return { share: confirmedShare, marked };
 }
