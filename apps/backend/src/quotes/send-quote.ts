@@ -15,6 +15,8 @@ import {
   generateApprovalToken,
   hashApprovalToken,
 } from "./approval-token.js";
+import { customerQuoteMoneyChanged } from "./customer-payload.js";
+import { parseSnapshotPayload } from "./approval-page.js";
 import {
   SELECT_SNAPSHOT_FOR_QUOTE_SQL,
   buildQuoteSnapshotPayload,
@@ -24,6 +26,7 @@ import {
 } from "./quote-snapshot.js";
 import type { SmsSender } from "./sms-sender.js";
 import { parseCountryCode, parseVatPercent } from "../money/currency.js";
+import { isFrozenQuoteStatus } from "./statuses.js";
 
 export const SEND_PHONE_INVALID_ERROR =
   "customer phone must be 20 characters or fewer and include 7 to 15 digits";
@@ -67,6 +70,23 @@ export const INSERT_APPROVAL_TOKEN_SQL = `INSERT INTO quote_approval_tokens (
   ) VALUES ($1, $2, $3, $4)
   RETURNING expires_at`;
 
+/** Same token. Only the expiry is read so a draft refresh can return it. */
+export const SELECT_QUOTE_APPROVAL_TOKEN_SQL = `SELECT expires_at
+  FROM quote_approval_tokens
+  WHERE quote_id = $1`;
+
+/**
+ * Replace the customer payload while the quote is still a pre-send draft.
+ * The token row is not touched. Frozen quotes never run this statement.
+ */
+export const UPDATE_DRAFT_SNAPSHOT_SQL = `UPDATE quote_snapshots
+  SET payload = $3::jsonb,
+      contractor_display_name = $4,
+      contractor_trade = $5
+  WHERE id = $1
+    AND quote_id = $2
+  RETURNING id`;
+
 /**
  * Status and phone only. Line items and totals stay on the existing rows.
  * A null phone does not clear a stored number and does not invent one.
@@ -91,7 +111,7 @@ export type SendQuoteJson = {
 
 export type SendQuoteOutcome =
   | { status: 400 | 404 | 409; json: { error: string } }
-  | { status: 201; json: SendQuoteJson };
+  | { status: 200 | 201; json: SendQuoteJson };
 
 /**
  * Phone is optional. Send does not text the customer — the contractor shares
@@ -148,7 +168,7 @@ export function sendQuoteJson(args: {
   status?: string;
   sentAt: Date | null;
   expiresAt: Date;
-  approvalUrl: string;
+  approvalUrl?: string;
   smsMode: "dry-run";
 }): SendQuoteJson {
   const json: SendQuoteJson = {
@@ -158,7 +178,7 @@ export function sendQuoteJson(args: {
     expiresAt: args.expiresAt.toISOString(),
     sms: { mode: args.smsMode },
   };
-  if (args.smsMode === "dry-run") {
+  if (args.smsMode === "dry-run" && args.approvalUrl) {
     json.approvalUrl = args.approvalUrl;
   }
   return json;
@@ -172,9 +192,9 @@ function asDate(value: Date | string | null): Date | null {
 }
 
 /**
- * Create the write-once snapshot and token, mark the quote sent, then call
- * the sender. A quote that already has a snapshot is refused — the payload
- * is not replaced and the raw token cannot be reissued.
+ * Create the snapshot and token, or refresh a draft snapshot when lines or
+ * totals changed. A frozen quote is not rewritten and its token is not
+ * reissued. The raw token is only returned the first time it is minted.
  */
 export async function sendQuoteForApproval(
   queryFn: SnapshotQueryFn,
@@ -199,11 +219,6 @@ export async function sendQuoteForApproval(
   const quote = quoteResult.rows[0] as QuoteRow;
   if (!isSendableQuoteStatus(quote.status)) {
     return { status: 409, json: { error: QUOTE_NOT_SENDABLE_ERROR } };
-  }
-
-  const existingSnapshot = await queryFn(SELECT_SNAPSHOT_FOR_QUOTE_SQL, [args.quoteId]);
-  if (existingSnapshot.rows.length > 0) {
-    return { status: 409, json: { error: SNAPSHOT_EXISTS_ERROR } };
   }
 
   const lineResult = await queryFn(SELECT_SEND_LINE_ITEMS_SQL, [args.quoteId]);
@@ -240,6 +255,41 @@ export async function sendQuoteForApproval(
     return { status: 400, json: { error: phone.error } };
   }
   const linkOnly = linkOnlyRequested(body);
+  const sentAtOnQuote = asDate(quote.sent_at);
+
+  const existingSnapshot = await queryFn(SELECT_SNAPSHOT_FOR_QUOTE_SQL, [args.quoteId]);
+  if (existingSnapshot.rows.length > 0) {
+    const existing = existingSnapshot.rows[0] as { id: string; payload: unknown };
+    const issued = parseSnapshotPayload(existing.payload);
+    const changed = issued == null || customerQuoteMoneyChanged(issued, payload);
+    if (!linkOnly || isFrozenQuoteStatus(quote.status) || !changed) {
+      return { status: 409, json: { error: SNAPSHOT_EXISTS_ERROR } };
+    }
+    const updated = await queryFn(UPDATE_DRAFT_SNAPSHOT_SQL, [
+      existing.id,
+      args.quoteId,
+      JSON.stringify(payload),
+      brand.displayName,
+      brand.trade,
+    ]);
+    if (updated.rows.length === 0) {
+      throw new Error(SNAPSHOT_EXISTS_ERROR);
+    }
+    const tokenRow = await queryFn(SELECT_QUOTE_APPROVAL_TOKEN_SQL, [args.quoteId]);
+    const expiresAt = asDate(
+      (tokenRow.rows[0] as { expires_at?: Date | string | null } | undefined)?.expires_at ?? null,
+    ) ?? approvalExpiresAt(args.now, args.ttlMs);
+    return {
+      status: 200,
+      json: sendQuoteJson({
+        quoteId: args.quoteId,
+        status: quote.status,
+        sentAt: sentAtOnQuote,
+        expiresAt,
+        smsMode: "dry-run",
+      }),
+    };
+  }
 
   const saved = await insertQuoteSnapshotOnce(queryFn, {
     quoteId: args.quoteId,
@@ -263,7 +313,7 @@ export async function sendQuoteForApproval(
   ]);
 
   let status: string = quote.status;
-  let sentAt = asDate(quote.sent_at);
+  let sentAt = sentAtOnQuote;
   if (!linkOnly) {
     const marked = await queryFn(MARK_QUOTE_SENT_SQL, [
       args.quoteId,

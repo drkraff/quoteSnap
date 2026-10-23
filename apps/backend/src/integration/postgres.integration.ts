@@ -21,6 +21,8 @@ import {
   rotateRefreshToken,
 } from "../auth/refresh.js";
 import { generateApprovalToken, hashApprovalToken } from "../quotes/approval-token.js";
+import { sendQuoteForApproval } from "../quotes/send-quote.js";
+import type { SmsSender } from "../quotes/sms-sender.js";
 import {
   MARK_QUOTE_APPROVED_SQL,
   MARK_QUOTE_DECLINED_SQL,
@@ -423,6 +425,155 @@ describe("postgres integration", { concurrency: false }, () => {
       releaseHold();
       await Promise.allSettled(pending);
     }
+  });
+
+  it("serves a draft approval link from the snapshot and stamps sent_at on approve", async () => {
+    const contractorId = await insertContractor();
+    const quote = await query(
+      `INSERT INTO quotes (contractor_id, status, total_cents, customer_phone)
+       VALUES ($1, 'draft_local', 25000, '5551234567')
+       RETURNING id`,
+      [contractorId],
+    );
+    const quoteId = (quote.rows[0] as { id: string }).id;
+    const snapshot = await query(
+      `INSERT INTO quote_snapshots (quote_id, contractor_id, payload, contractor_display_name, contractor_trade)
+       VALUES ($1, $2, $3::jsonb, 'Sam', 'plumbing')
+       RETURNING id`,
+      [quoteId, contractorId, JSON.stringify(SNAPSHOT_PAYLOAD)],
+    );
+    const snapshotId = (snapshot.rows[0] as { id: string }).id;
+    const token = generateApprovalToken();
+    await query(
+      `INSERT INTO quote_approval_tokens (quote_id, snapshot_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, NOW() + INTERVAL '3 days')`,
+      [quoteId, snapshotId, hashApprovalToken(token)],
+    );
+    await query(
+      `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents)
+       VALUES ($1, 'Edited faucet', 1, 99999)`,
+      [quoteId],
+    );
+    await query(`UPDATE quotes SET total_cents = 99999 WHERE id = $1`, [quoteId]);
+    const before = await snapshotText(snapshotId);
+    const now = new Date();
+
+    const stale = await approvalHttpResult({ token, queryFn: query, now });
+    assert.equal(stale.status, 200);
+    assert.match(stale.html, /This quote was updated, ask your contractor for the latest version/);
+    assert.equal(stale.html.includes(">Approve<"), false);
+    assert.equal(stale.html.includes("$999.99"), false);
+    const refused = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: tx,
+      now,
+    }));
+    assert.equal(refused.status, 409);
+    assert.equal(refused.html, stale.html);
+    const stillDraft = await query(`SELECT status, sent_at FROM quotes WHERE id = $1`, [quoteId]);
+    const draftRow = stillDraft.rows[0] as { status: string; sent_at: Date | null };
+    assert.equal(draftRow.status, "draft_local");
+    assert.equal(draftRow.sent_at, null);
+
+    const sender: SmsSender = {
+      mode: "dry-run",
+      async sendQuoteLink() {
+        return { mode: "dry-run" };
+      },
+    };
+    const refreshed = await withTransaction((tx) => sendQuoteForApproval(tx, {
+      quoteId,
+      contractorId,
+      body: { linkOnly: true },
+      sender,
+      now,
+      publicBaseUrl: "https://quotes.example",
+      ttlMs: 1000,
+      generateToken: () => generateApprovalToken(),
+    }));
+    assert.equal(refreshed.status, 200);
+    if (refreshed.status === 200) {
+      assert.equal(refreshed.json.approvalUrl, undefined);
+      assert.equal(refreshed.json.status, "draft_local");
+    }
+    const afterRefresh = await snapshotText(snapshotId);
+    assert.notEqual(afterRefresh, before);
+    assert.match(afterRefresh, /Edited faucet/);
+    const tokenRow = await query(
+      `SELECT token_hash FROM quote_approval_tokens WHERE quote_id = $1`,
+      [quoteId],
+    );
+    assert.equal((tokenRow.rows[0] as { token_hash: string }).token_hash, hashApprovalToken(token));
+
+    const current = await approvalHttpResult({ token, queryFn: query, now });
+    assert.equal(current.status, 200);
+    assert.match(current.html, />Approve</);
+    assert.match(current.html, /Edited Faucet/);
+    assert.match(current.html, /₪999\.99/);
+    assert.equal(current.html.includes("This quote was updated"), false);
+
+    const approved = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: tx,
+      now,
+    }));
+    assert.equal(approved.status, 200);
+    assert.match(approved.html, /You approved this quote/);
+    const row = (await query(
+      `SELECT status, approved_at, declined_at, sent_at FROM quotes WHERE id = $1`,
+      [quoteId],
+    )).rows[0] as {
+      status: string;
+      approved_at: Date | null;
+      declined_at: Date | null;
+      sent_at: Date | null;
+    };
+    assert.equal(row.status, "approved");
+    assert.ok(row.approved_at);
+    assert.equal(row.declined_at, null);
+    assert.ok(row.sent_at);
+    assert.equal(new Date(row.sent_at).toISOString(), now.toISOString());
+    assert.equal(await snapshotText(snapshotId), afterRefresh);
+    await expectWriteOnce(() => query(
+      `UPDATE quote_snapshots SET payload = '{"totalCents":1,"lineItems":[]}'::jsonb WHERE id = $1`,
+      [snapshotId],
+    ));
+
+    const repeat = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: tx,
+      now: new Date(now.getTime() + 60_000),
+    }));
+    assert.equal(repeat.status, 409);
+    assert.match(repeat.html, /You approved this quote/);
+    const after = (await query(
+      `SELECT status, sent_at FROM quotes WHERE id = $1`,
+      [quoteId],
+    )).rows[0] as { status: string; sent_at: Date };
+    assert.equal(after.status, "approved");
+    assert.equal(new Date(after.sent_at).toISOString(), now.toISOString());
+
+    let lineWriteError = "";
+    try {
+      await query(
+        `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents)
+         VALUES ($1, 'Later line', 1, 100)`,
+        [quoteId],
+      );
+    } catch (err) {
+      lineWriteError = err instanceof Error ? err.message : String(err);
+    }
+    assert.match(lineWriteError, /quote line items are write-once after send/);
+
+    const unknown = await approvalHttpResult({
+      token: generateApprovalToken(),
+      queryFn: query,
+      now,
+    });
+    assert.equal(unknown.status, 404);
   });
 
   it("returns the winning decision from the approval router", async () => {
