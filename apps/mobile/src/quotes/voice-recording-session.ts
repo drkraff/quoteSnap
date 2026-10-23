@@ -46,3 +46,29 @@ export function voiceAfterStopHref(input: { queued: boolean; quoteId: string }):
 export function shouldClearVoiceCheckpointOnLeave(keepForRecovery: boolean): boolean {
   return !keepForRecovery;
 }
+
+export type VoiceRecordingPhase = 'idle' | 'recording' | 'stopped';
+
+/** Quotes passes start=1. Anything else, including a missing param, stays manual. */
+export function parseVoiceAutoStart(value: unknown): boolean {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === '1';
+}
+
+/**
+ * One tap on Quotes starts the take when this screen opens.
+ * Record again (a quote id, no start flag) stays idle so a saved retry is
+ * not overwritten. A pending upload or a take already underway is left alone.
+ */
+export function shouldAutoStartVoiceRecording(input: {
+  start: unknown;
+  reuseQuoteId: string;
+  pendingUpload: boolean;
+  phase: VoiceRecordingPhase;
+  alreadyAttempted: boolean;
+}): boolean {
+  if (input.alreadyAttempted || input.pendingUpload) return false;
+  if (input.phase !== 'idle') return false;
+  if (input.reuseQuoteId.trim() !== '') return false;
+  return parseVoiceAutoStart(input.start);
+}

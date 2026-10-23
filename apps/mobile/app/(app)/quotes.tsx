@@ -31,6 +31,16 @@ import { SyncStatusLine } from '../../src/components/sync/sync-status-line';
 import { DraftReadyToast } from '../../src/components/voice/draft-ready-toast';
 import { useIsOnline } from '../../src/sync/use-is-online';
 import { colors, radius, spacing, typography } from '../../src/theme/tokens';
+import {
+  QUOTES_DOCK_GAP_DP,
+  QUOTES_DOCK_SIDE_INSET_DP,
+  QUOTES_RECORD_BUTTON_MIN_HEIGHT_DP,
+  QUOTES_RECORD_LABEL,
+  QUOTES_RECORD_TEST_ID,
+  QUOTES_TYPE_LINK_MIN_HEIGHT_DP,
+  quotesListPaddingBottomDp,
+  quotesRecordRoute,
+} from '../../src/quotes/quotes-record-cta';
 import { getVoiceStatus, getDraftLineItems } from '../../src/api/voice';
 import { fetchQuote } from '../../src/api/quotes';
 import { rememberServerRevision } from '../../src/sync/server-revision';
@@ -553,6 +563,13 @@ export default function QuotesScreen(): JSX.Element {
     return confirmArchiveQuote;
   }
 
+  const dockVisible = !showArchived && !followUpMode;
+  const listPaddingBottom = quotesListPaddingBottomDp({
+    bottomInsetDp: insets.bottom,
+    tabBarDp: TAB_BAR_HEIGHT,
+    dockVisible,
+  });
+
   return (
     <SafeAreaView style={styles.container}>
       <FlatList
@@ -650,36 +667,35 @@ export default function QuotesScreen(): JSX.Element {
         }
         contentContainerStyle={
           visibleQuotes.length === 0
-            ? styles.emptyContent
-            : {
-                paddingBottom: insets.bottom + TAB_BAR_HEIGHT + (showArchived || followUpMode ? spacing.lg : 88),
-              }
+            ? [styles.emptyContent, { paddingBottom: listPaddingBottom }]
+            : { paddingBottom: listPaddingBottom }
         }
       />
 
-      {!showArchived && !followUpMode ? (
+      {dockVisible ? (
         <View style={[styles.dock, { bottom: insets.bottom + TAB_BAR_HEIGHT + spacing.sm }]}>
           <Pressable
             testID="quotes-type"
-            style={[styles.pill, isCreating && styles.pillBusy]}
+            style={[styles.typeLink, isCreating && styles.typeLinkBusy]}
             onPress={() => { void handleManualQuotePress(); }}
             accessibilityRole="button"
             accessibilityLabel="Type a quote"
             disabled={isCreating}
           >
-            <Text style={styles.pillText}>Type a quote</Text>
+            <Text style={styles.typeLinkText}>Type a quote</Text>
           </Pressable>
           <Pressable
-            testID="quotes-record"
-            style={styles.mic}
+            testID={QUOTES_RECORD_TEST_ID}
+            style={({ pressed }) => [styles.recordButton, pressed && styles.recordButtonPressed]}
             onPress={() => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              router.push('/voice-record' as any);
+              router.push(quotesRecordRoute() as any);
             }}
             accessibilityRole="button"
-            accessibilityLabel="Record a quote"
+            accessibilityLabel={QUOTES_RECORD_LABEL}
           >
             <Ionicons name="mic" size={22} color={colors.text} />
+            <Text style={styles.recordButtonText}>{QUOTES_RECORD_LABEL}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -703,35 +719,43 @@ const styles = StyleSheet.create({
   },
   dock: {
     position: 'absolute',
-    left: spacing.md,
-    right: spacing.md,
-    flexDirection: 'row',
+    left: QUOTES_DOCK_SIDE_INSET_DP,
+    right: QUOTES_DOCK_SIDE_INSET_DP,
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: QUOTES_DOCK_GAP_DP,
   },
-  pill: {
-    flex: 1,
-    minHeight: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.secondary,
+  typeLink: {
+    minHeight: QUOTES_TYPE_LINK_MIN_HEIGHT_DP,
     justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
   },
-  pillBusy: {
+  typeLinkBusy: {
     opacity: 0.6,
   },
-  pillText: {
+  typeLinkText: {
     color: colors.mutedText,
     fontSize: typography.body.fontSize,
     lineHeight: typography.body.lineHeight,
   },
-  mic: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+  recordButton: {
+    alignSelf: 'stretch',
+    minHeight: QUOTES_RECORD_BUTTON_MIN_HEIGHT_DP,
+    borderRadius: radius.pill,
     backgroundColor: colors.accent,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  recordButtonPressed: {
+    opacity: 0.85,
+  },
+  recordButtonText: {
+    color: colors.text,
+    fontSize: typography.body.fontSize,
+    fontWeight: '700',
+    lineHeight: typography.body.lineHeight,
   },
   filters: {
     alignSelf: 'stretch',
