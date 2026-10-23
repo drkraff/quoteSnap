@@ -425,6 +425,105 @@ describe("postgres integration", { concurrency: false }, () => {
     }
   });
 
+  it("serves a draft approval link from the snapshot and stamps sent_at on approve", async () => {
+    const contractorId = await insertContractor();
+    const quote = await query(
+      `INSERT INTO quotes (contractor_id, status, total_cents, customer_phone)
+       VALUES ($1, 'draft_local', 25000, '5551234567')
+       RETURNING id`,
+      [contractorId],
+    );
+    const quoteId = (quote.rows[0] as { id: string }).id;
+    const snapshot = await query(
+      `INSERT INTO quote_snapshots (quote_id, contractor_id, payload, contractor_display_name, contractor_trade)
+       VALUES ($1, $2, $3::jsonb, 'Sam', 'plumbing')
+       RETURNING id`,
+      [quoteId, contractorId, JSON.stringify(SNAPSHOT_PAYLOAD)],
+    );
+    const snapshotId = (snapshot.rows[0] as { id: string }).id;
+    const token = generateApprovalToken();
+    await query(
+      `INSERT INTO quote_approval_tokens (quote_id, snapshot_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, NOW() + INTERVAL '3 days')`,
+      [quoteId, snapshotId, hashApprovalToken(token)],
+    );
+    // Draft stays editable (SYNC-06). The page still reads the snapshot.
+    await query(
+      `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents)
+       VALUES ($1, 'Edited faucet', 1, 99999)`,
+      [quoteId],
+    );
+    await query(`UPDATE quotes SET total_cents = 99999 WHERE id = $1`, [quoteId]);
+    const before = await snapshotText(snapshotId);
+    const now = new Date();
+
+    const viewed = await approvalHttpResult({ token, queryFn: query, now });
+    assert.equal(viewed.status, 200);
+    assert.match(viewed.html, />Approve</);
+    assert.match(viewed.html, /Faucet/);
+    assert.match(viewed.html, /\$250\.00/);
+    assert.equal(viewed.html.includes("Edited faucet"), false);
+    assert.equal(viewed.html.includes("$999.99"), false);
+
+    const approved = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: tx,
+      now,
+    }));
+    assert.equal(approved.status, 200);
+    assert.match(approved.html, /You approved this quote/);
+    const row = (await query(
+      `SELECT status, approved_at, declined_at, sent_at FROM quotes WHERE id = $1`,
+      [quoteId],
+    )).rows[0] as {
+      status: string;
+      approved_at: Date | null;
+      declined_at: Date | null;
+      sent_at: Date | null;
+    };
+    assert.equal(row.status, "approved");
+    assert.ok(row.approved_at);
+    assert.equal(row.declined_at, null);
+    assert.ok(row.sent_at);
+    assert.equal(new Date(row.sent_at).toISOString(), now.toISOString());
+    assert.equal(await snapshotText(snapshotId), before);
+
+    const repeat = await withTransaction((tx) => approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: tx,
+      now: new Date(now.getTime() + 60_000),
+    }));
+    assert.equal(repeat.status, 409);
+    assert.match(repeat.html, /You approved this quote/);
+    const after = (await query(
+      `SELECT status, sent_at FROM quotes WHERE id = $1`,
+      [quoteId],
+    )).rows[0] as { status: string; sent_at: Date };
+    assert.equal(after.status, "approved");
+    assert.equal(new Date(after.sent_at).toISOString(), now.toISOString());
+
+    let lineWriteError = "";
+    try {
+      await query(
+        `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents)
+         VALUES ($1, 'Later line', 1, 100)`,
+        [quoteId],
+      );
+    } catch (err) {
+      lineWriteError = err instanceof Error ? err.message : String(err);
+    }
+    assert.match(lineWriteError, /quote line items are write-once after send/);
+
+    const unknown = await approvalHttpResult({
+      token: generateApprovalToken(),
+      queryFn: query,
+      now,
+    });
+    assert.equal(unknown.status, 404);
+  });
+
   it("returns the winning decision from the approval router", async () => {
     const contractorId = await insertContractor();
     const open = await insertOpenApproval(contractorId);

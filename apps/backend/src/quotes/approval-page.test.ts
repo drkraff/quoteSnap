@@ -7,6 +7,7 @@ import {
   approvalHttpResult,
   classifyApprovalRow,
   decideApproval,
+  renderApprovalView,
   renderExpiredPage,
   renderNotFoundPage,
 } from "./approval-page.js";
@@ -56,8 +57,14 @@ type Stored = {
   status: string;
   approved_at: Date | null;
   declined_at: Date | null;
+  sent_at?: Date | null;
   liveUnitPriceCents?: number;
 };
+
+/** Mirrors MARK_QUOTE_* WHERE: decided and expired rows do not flip. */
+function canRecordDecision(status: string): boolean {
+  return status !== "approved" && status !== "declined" && status !== "expired";
+}
 
 function createApprovalDb(stored: Stored) {
   const calls: string[] = [];
@@ -81,22 +88,35 @@ function createApprovalDb(stored: Stored) {
           status: row.status,
           approved_at: row.approved_at,
           declined_at: row.declined_at,
+          sent_at: row.sent_at ?? null,
           liveUnitPriceCents: 99999,
         }],
       };
     }
     if (sql === MARK_QUOTE_APPROVED_SQL) {
-      if (row.status !== "sent") {
+      if (!canRecordDecision(row.status)) {
         return { rows: [] };
       }
-      row = { ...row, status: "approved", approved_at: params[1] as Date };
+      const at = params[1] as Date;
+      row = {
+        ...row,
+        status: "approved",
+        approved_at: row.approved_at ?? at,
+        sent_at: row.sent_at ?? at,
+      };
       return { rows: [{ approved_at: row.approved_at }] };
     }
     if (sql === MARK_QUOTE_DECLINED_SQL) {
-      if (row.status !== "sent") {
+      if (!canRecordDecision(row.status)) {
         return { rows: [] };
       }
-      row = { ...row, status: "declined", declined_at: params[1] as Date };
+      const at = params[1] as Date;
+      row = {
+        ...row,
+        status: "declined",
+        declined_at: row.declined_at ?? at,
+        sent_at: row.sent_at ?? at,
+      };
       return { rows: [{ declined_at: row.declined_at }] };
     }
     throw new Error(`unexpected sql: ${sql}`);
@@ -436,5 +456,206 @@ describe("decideApproval", () => {
     assert.equal(db.calls.some((sql) => /UPDATE\s+quote_snapshots/i.test(sql)), false);
     assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_APPROVED_SQL).length, 1);
     assert.equal(db.calls.filter((sql) => sql === MARK_QUOTE_DECLINED_SQL).length, 1);
+  });
+});
+
+describe("draft approval links", () => {
+  const OPEN_STATUSES = [
+    "draft_local",
+    "draft_queued",
+    "ai_failed",
+    "ai_processing",
+    "sent",
+    "failed_send",
+  ];
+
+  function draftDb(token: string, status: string, sentAt: Date | null = null) {
+    return createApprovalDb({
+      tokenHash: hashApprovalToken(token),
+      expires_at: FUTURE,
+      quote_id: QUOTE_ID,
+      payload: payload({ totalCents: 25000 }),
+      contractor_display_name: "Sam",
+      contractor_trade: "plumbing",
+      status,
+      approved_at: null,
+      declined_at: null,
+      sent_at: sentAt,
+    });
+  }
+
+  it("serves an issued token for drafts and other open statuses", async () => {
+    assert.match(MARK_QUOTE_APPROVED_SQL, /sent_at = COALESCE\(sent_at, \$2\)/);
+    assert.match(MARK_QUOTE_DECLINED_SQL, /sent_at = COALESCE\(sent_at, \$2\)/);
+    assert.match(MARK_QUOTE_APPROVED_SQL, /status NOT IN \('approved', 'declined', 'expired'\)/);
+    assert.match(MARK_QUOTE_DECLINED_SQL, /status NOT IN \('approved', 'declined', 'expired'\)/);
+    assert.equal(MARK_QUOTE_APPROVED_SQL.includes("quote_line_items"), false);
+    assert.equal(MARK_QUOTE_APPROVED_SQL.includes("quote_snapshots"), false);
+    assert.equal(SELECT_APPROVAL_SQL.includes("quote_line_items"), false);
+
+    for (const status of OPEN_STATUSES) {
+      const token = generateApprovalToken();
+      const db = draftDb(token, status);
+      const viewed = await approvalHttpResult({ token, queryFn: db.queryFn, now: NOW });
+      assert.equal(viewed.status, 200, status);
+      assert.match(viewed.html, />Approve</);
+      assert.match(viewed.html, />Decline</);
+      assert.match(viewed.html, /\$250\.00/);
+      assert.equal(viewed.html.includes("$999.99"), false, status);
+      assert.equal(db.row().status, status);
+      assert.equal(db.calls.some((sql) => sql === MARK_QUOTE_APPROVED_SQL), false);
+    }
+  });
+
+  it("shows the issued snapshot after a later draft edit, not the live lines", () => {
+    const token = generateApprovalToken();
+    const viewed = classifyApprovalRow(
+      {
+        expires_at: FUTURE,
+        quote_id: QUOTE_ID,
+        payload: payload({
+          totalCents: 18000,
+          lineItems: [
+            {
+              name: "Issued faucet",
+              quantity: 1,
+              unitPriceCents: 18000,
+              unit: "each",
+              roomName: null,
+            },
+          ],
+        }),
+        contractor_display_name: "Sam",
+        contractor_trade: "plumbing",
+        status: "draft_local",
+        approved_at: null,
+        declined_at: null,
+      },
+      NOW,
+      token,
+    );
+    assert.equal(viewed.kind, "open");
+    if (viewed.kind !== "open") return;
+    const classified = renderApprovalView(viewed);
+    assert.equal(classified.status, 200);
+    assert.match(classified.html, /Issued Faucet/);
+    assert.match(classified.html, /\$180\.00/);
+    assert.equal(classified.html.includes("Edited faucet"), false);
+    assert.equal(classified.html.includes("$999.99"), false);
+    assert.equal(SELECT_APPROVAL_SQL.includes("quote_line_items"), false);
+  });
+
+  it("approves a draft, stamps sent_at once, and keeps a repeat tap at 409", async () => {
+    const token = generateApprovalToken();
+    const db = draftDb(token, "draft_local");
+    const approved = await approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(approved.status, 200);
+    assert.match(approved.html, /You approved this quote\./);
+    assert.match(approved.html, /\$250\.00/);
+    assert.equal(approved.html.includes(">Approve<"), false);
+    assert.equal(db.row().status, "approved");
+    assert.equal(db.row().approved_at?.toISOString(), NOW.toISOString());
+    assert.equal(db.row().sent_at?.toISOString(), NOW.toISOString());
+    assert.equal(db.row().declined_at, null);
+    assert.equal(db.calls.some((sql) => /UPDATE\s+quote_snapshots/i.test(sql)), false);
+    assert.equal(db.calls.some((sql) => sql.includes("quote_line_items")), false);
+
+    const later = new Date("2026-10-05T01:00:00.000Z");
+    const again = await approvalHttpResult({
+      token,
+      action: "decline",
+      queryFn: db.queryFn,
+      now: later,
+    });
+    assert.equal(again.status, 409);
+    assert.match(again.html, /You approved this quote\./);
+    assert.equal(again.html.includes("You declined this quote"), false);
+    assert.equal(db.row().status, "approved");
+    assert.equal(db.row().sent_at?.toISOString(), NOW.toISOString());
+    assert.equal(db.row().approved_at?.toISOString(), NOW.toISOString());
+
+    const viewed = await approvalHttpResult({ token, queryFn: db.queryFn, now: later });
+    assert.equal(viewed.status, 200);
+    assert.equal(viewed.html, again.html);
+  });
+
+  it("declines a draft and does not rewrite an existing sent_at on a sent quote", async () => {
+    const draftToken = generateApprovalToken();
+    const draft = draftDb(draftToken, "draft_queued");
+    const declined = await approvalHttpResult({
+      token: draftToken,
+      action: "decline",
+      queryFn: draft.queryFn,
+      now: NOW,
+    });
+    assert.equal(declined.status, 200);
+    assert.match(declined.html, /You declined this quote\./);
+    assert.equal(draft.row().status, "declined");
+    assert.equal(draft.row().declined_at?.toISOString(), NOW.toISOString());
+    assert.equal(draft.row().sent_at?.toISOString(), NOW.toISOString());
+    assert.equal(draft.row().approved_at, null);
+
+    const repeat = await approvalHttpResult({
+      token: draftToken,
+      action: "approve",
+      queryFn: draft.queryFn,
+      now: new Date("2026-10-05T01:00:00.000Z"),
+    });
+    assert.equal(repeat.status, 409);
+    assert.equal(draft.row().status, "declined");
+    assert.equal(draft.row().sent_at?.toISOString(), NOW.toISOString());
+
+    const alreadySent = new Date("2026-10-02T12:00:00.000Z");
+    const sentToken = generateApprovalToken();
+    const sent = draftDb(sentToken, "sent", alreadySent);
+    const approved = await decideApproval(sent.queryFn, sentToken, "approve", NOW);
+    assert.equal(approved.kind, "approved");
+    assert.equal(sent.row().status, "approved");
+    assert.equal(sent.row().sent_at?.toISOString(), alreadySent.toISOString());
+    assert.equal(sent.row().approved_at?.toISOString(), NOW.toISOString());
+  });
+
+  it("keeps an expired draft closed and an unknown token at 404", async () => {
+    const token = generateApprovalToken();
+    const db = createApprovalDb({
+      tokenHash: hashApprovalToken(token),
+      expires_at: PAST,
+      quote_id: QUOTE_ID,
+      payload: payload(),
+      contractor_display_name: "Sam",
+      contractor_trade: "plumbing",
+      status: "draft_local",
+      approved_at: null,
+      declined_at: null,
+      sent_at: null,
+    });
+    const viewed = await approvalHttpResult({ token, queryFn: db.queryFn, now: NOW });
+    assert.equal(viewed.status, 200);
+    assert.equal(viewed.html, renderExpiredPage());
+    const tapped = await approvalHttpResult({
+      token,
+      action: "approve",
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(tapped.status, 200);
+    assert.equal(tapped.html, renderExpiredPage());
+    assert.equal(db.row().status, "draft_local");
+    assert.equal(db.row().sent_at, null);
+    assert.equal(db.calls.some((sql) => sql === MARK_QUOTE_APPROVED_SQL), false);
+
+    const missing = await approvalHttpResult({
+      token: generateApprovalToken(),
+      queryFn: db.queryFn,
+      now: NOW,
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.html, renderNotFoundPage());
+    assert.equal(db.row().status, "draft_local");
   });
 });

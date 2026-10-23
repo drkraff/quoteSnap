@@ -3,6 +3,14 @@
  * Lookup treats a past expires_at as expired even before the pg-boss job runs.
  * A second tap, or the opposite tap, does not flip approved/declined.
  * That repeat POST is 409 with the same decided page. GET of it stays 200.
+ *
+ * An issued token is served for any quote that still has it, including a
+ * draft. linkOnly mints the link before the contractor marks the quote sent.
+ * Unknown tokens and deleted quotes (the token row cascades away) are 404.
+ * The HTML is the write-once snapshot, not live line items. A draft edit
+ * after the link was issued does not replace that payload (SMS-02 / SMS-04).
+ * SYNC-06 still freezes line items only after sent / approved / declined /
+ * expired / failed_send, and this path does not write quote_snapshots.
  */
 
 import { customerUnitLabel } from "../catalog/units.js";
@@ -41,20 +49,29 @@ export const SELECT_APPROVAL_SQL = `SELECT
 export const SELECT_APPROVAL_FOR_UPDATE_SQL = `${SELECT_APPROVAL_SQL}
   FOR UPDATE OF q`;
 
-/** First approval only. status = 'sent' so a decided quote cannot flip. */
+/**
+ * First approval only. Decided and expired quotes cannot flip.
+ * A draft (or any other still-open status) is decided in place and stamped
+ * sent_at when that column is still null, so history matches a send.
+ */
 export const MARK_QUOTE_APPROVED_SQL = `UPDATE quotes
   SET status = 'approved',
-      approved_at = COALESCE(approved_at, $2)
+      approved_at = COALESCE(approved_at, $2),
+      sent_at = COALESCE(sent_at, $2)
   WHERE id = $1
-    AND status = 'sent'
+    AND status NOT IN ('approved', 'declined', 'expired')
   RETURNING approved_at`;
 
-/** First decline only. status = 'sent' so a decided quote cannot flip. */
+/**
+ * First decline only. Decided and expired quotes cannot flip.
+ * sent_at is filled when it is still null (draft link, not yet marked sent).
+ */
 export const MARK_QUOTE_DECLINED_SQL = `UPDATE quotes
   SET status = 'declined',
-      declined_at = COALESCE(declined_at, $2)
+      declined_at = COALESCE(declined_at, $2),
+      sent_at = COALESCE(sent_at, $2)
   WHERE id = $1
-    AND status = 'sent'
+    AND status NOT IN ('approved', 'declined', 'expired')
   RETURNING declined_at`;
 
 export type ApprovalAction = "approve" | "decline";
@@ -305,8 +322,10 @@ function asDate(value: Date | string | null): Date | null {
 }
 
 /**
- * Approved and declined stay visible after the TTL. A still-sent quote whose
- * token is past expires_at is expired even when status has not been updated.
+ * Approved and declined stay visible after the TTL. A quote whose token is
+ * past expires_at, or whose status is already expired, is expired even when
+ * the pg-boss job has not run. Every other status with this token is open,
+ * including drafts. The page model is the snapshot payload.
  */
 export function classifyApprovalRow(
   row: ApprovalRow,
@@ -343,10 +362,7 @@ export function classifyApprovalRow(
   if (row.status === "expired" || expiresAt.getTime() <= now.getTime()) {
     return { kind: "expired" };
   }
-  if (row.status === "sent") {
-    return { kind: "open", page };
-  }
-  return { kind: "not_found" };
+  return { kind: "open", page };
 }
 
 const PAGE_STYLE = `body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:#111;margin:0 auto;padding:20px 16px 48px;max-width:640px;line-height:1.4}
@@ -560,7 +576,8 @@ function flagAlreadyDecided(view: ApprovalView): ApprovalView {
 
 /**
  * One-tap approve or decline. Decided quotes stay decided. Expired quotes
- * are not approved. The snapshot row is never updated.
+ * are not approved. A draft decision also stamps sent_at when it is null.
+ * The snapshot row is never updated.
  */
 export async function decideApproval(
   queryFn: SnapshotQueryFn,

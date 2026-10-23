@@ -28,6 +28,7 @@ type QuoteState = {
   status: string;
   approved_at: Date | null;
   declined_at: Date | null;
+  sent_at: Date | null;
 };
 
 /**
@@ -36,7 +37,7 @@ type QuoteState = {
  * reads the committed status. CI has no live Postgres; this is the harness.
  */
 class LockedApprovalStore {
-  committed: QuoteState = { status: "sent", approved_at: null, declined_at: null };
+  committed: QuoteState = { status: "sent", approved_at: null, declined_at: null, sent_at: null };
   waiters = 0;
   marks: string[] = [];
   onWaiter: (() => void) | null = null;
@@ -133,10 +134,11 @@ class LockedApprovalStore {
       this.failNextMark = false;
       throw new Error("approval update failed");
     }
-    if (state.status !== "sent") {
+    if (state.status === "approved" || state.status === "declined" || state.status === "expired") {
       return { rows: [] };
     }
     this.marks.push(sql);
+    state.sent_at = state.sent_at ?? at;
     if (sql === MARK_QUOTE_APPROVED_SQL) {
       state.status = "approved";
       state.approved_at = at;

@@ -243,7 +243,9 @@ describe("approval security headers and rate limit", () => {
       }
       if (sql === MARK_QUOTE_APPROVED_SQL || sql === MARK_QUOTE_DECLINED_SQL) {
         const state = [...states.values()].find((entry) => entry.quoteId === params[0]);
-        if (!state || state.status !== "sent") return { rows: [] };
+        if (!state || state.status === "approved" || state.status === "declined" || state.status === "expired") {
+          return { rows: [] };
+        }
         const at = params[1] as Date;
         if (sql === MARK_QUOTE_APPROVED_SQL) {
           state.status = "approved";
