@@ -4,6 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=android-e2e-avd-skin.sh
+source "$ROOT/scripts/android-e2e-avd-skin.sh"
 ARTIFACTS="${ANDROID_E2E_ARTIFACTS:-$ROOT/artifacts/android-e2e}"
 ASSUME_EMULATOR=0
 SKIP_BUILD=0
@@ -231,14 +233,9 @@ ensure_avd() {
     grep -q '^hw.audioInput=' "$ini" || echo 'hw.audioInput=yes' >> "$ini"
     grep -q '^hw.ramSize=' "$ini" || echo 'hw.ramSize=1536' >> "$ini"
     grep -q '^hw.keyboard=' "$ini" || echo 'hw.keyboard=yes' >> "$ini"
-    # Optional 360x740 dp window (720x1480 @ 320dpi), the logical size of a
-    # 1080x2220 phone. CI boots its own Pixel 6 and does not read this. Example:
-    # ANDROID_E2E_LCD_WIDTH=720 ANDROID_E2E_LCD_HEIGHT=1480 ANDROID_E2E_LCD_DENSITY=320
-    if [[ -n "${ANDROID_E2E_LCD_WIDTH:-}" && -n "${ANDROID_E2E_LCD_HEIGHT:-}" && -n "${ANDROID_E2E_LCD_DENSITY:-}" ]]; then
-      sed -E -i '/^hw\.lcd\.(width|height|density)[[:space:]]*=/d' "$ini"
-      printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\n' \
-        "$ANDROID_E2E_LCD_WIDTH" "$ANDROID_E2E_LCD_HEIGHT" "$ANDROID_E2E_LCD_DENSITY" >> "$ini"
-    fi
+    # 720x1480 @ 320 dpi is 360x740 dp (Galaxy S8+). CI's galaxy-s8-plus
+    # matrix entry sets the same ANDROID_E2E_LCD_* variables. Pixel 6 does not.
+    apply_android_e2e_lcd "$ini"
   fi
 }
 
@@ -291,6 +288,37 @@ EOF
     echo "Emulator did not finish booting. See $ARTIFACTS/emulator.log" >&2
     exit 1
   fi
+}
+
+# CI boots whatever AVD the runner created, then this pins the logical size
+# before the app starts. 720x1480 at 320 dpi is 360x740 dp. Pixel 6 leaves
+# ANDROID_E2E_LCD_* unset and only logs the display.
+apply_runtime_display() {
+  local size density
+  size="$(adb shell wm size 2>/dev/null | tr -d '\r' || true)"
+  density="$(adb shell wm density 2>/dev/null | tr -d '\r' || true)"
+  if [[ -z "${ANDROID_E2E_LCD_WIDTH:-}" || -z "${ANDROID_E2E_LCD_HEIGHT:-}" || -z "${ANDROID_E2E_LCD_DENSITY:-}" ]]; then
+    echo "Display: ${size:-unknown} / ${density:-unknown}"
+    return 0
+  fi
+  local target="${ANDROID_E2E_LCD_WIDTH}x${ANDROID_E2E_LCD_HEIGHT}"
+  echo "Requesting display ${target} @ ${ANDROID_E2E_LCD_DENSITY} dpi ($(android_e2e_lcd_dp) dp)"
+  adb shell wm size "$target"
+  adb shell wm density "$ANDROID_E2E_LCD_DENSITY"
+  local i
+  for i in $(seq 1 15); do
+    size="$(adb shell wm size 2>/dev/null | tr -d '\r' || true)"
+    density="$(adb shell wm density 2>/dev/null | tr -d '\r' || true)"
+    if [[ "$size" == *"$target"* ]] && [[ "$density" =~ (^|[^0-9])${ANDROID_E2E_LCD_DENSITY}([^0-9]|$) ]]; then
+      echo "Display confirmed: $size / $density"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Expected ${target} at ${ANDROID_E2E_LCD_DENSITY} dpi." >&2
+  echo "wm size: ${size:-unknown}" >&2
+  echo "wm density: ${density:-unknown}" >&2
+  exit 1
 }
 
 wait_http() {
@@ -429,5 +457,6 @@ fi
 start_mock
 build_apk
 boot_emulator
+apply_runtime_display
 install_and_metro
 run_maestro
