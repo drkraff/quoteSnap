@@ -425,6 +425,41 @@ describe("Hebrew spoken lines", () => {
     assert.equal(items.some((item) => item.spokenUnitPriceCents === 320), false);
   });
 
+  it("reads Hebrew '3 and 120' as quantity 3 at 120 shekels, never 3.20", () => {
+    const transcripts = [
+      "3 ו-120",
+      "שלוש ו120",
+      "3 ו־120",
+      "שלוש ומאה עשרים",
+      "שקעים 3 ו-120",
+    ];
+    for (const transcript of transcripts) {
+      const priced = priceSpokenLabour(transcript, MERGED_PHONE_GUESS, null);
+      assert.equal(priced.lineItems.length, 1, transcript);
+      const line = priced.lineItems[0];
+      assert.equal(line?.quantity, 3, transcript);
+      assert.equal(line?.unit, "each", transcript);
+      assert.equal(line?.unitPriceCents, 12000, transcript);
+      assert.equal(line?.priceSource, "spoken", transcript);
+      assert.equal(/lump sum/i.test(line?.name ?? ""), false, transcript);
+      assert.equal(
+        priced.lineItems.some((item) => item.unitPriceCents === 320),
+        false,
+        transcript,
+      );
+      assert.equal(/3\.20/.test(`${line?.name ?? ""} ${line?.unitPriceCents}`), false, transcript);
+    }
+
+    const named = priceSpokenLabour("שקעים 3 ו-120", MERGED_PHONE_GUESS, null);
+    assert.equal(named.lineItems[0]?.name, "שקעים");
+
+    const composed = priceSpokenLabour("שקע מאה ועשרים שקל", MERGED_PHONE_GUESS, null);
+    assert.equal(composed.lineItems.length, 1);
+    assert.equal(composed.lineItems[0]?.name, "שקע");
+    assert.equal(composed.lineItems[0]?.quantity, 1);
+    assert.equal(composed.lineItems[0]?.unitPriceCents, 12000);
+  });
+
   it("keeps a spoken Hebrew labour rate ahead of the saved hourly rate", () => {
     const hourly = priceSpokenLabour(
       "שעתיים עבודה, מאתיים שקל לשעה",
