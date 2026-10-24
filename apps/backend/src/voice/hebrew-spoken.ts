@@ -79,6 +79,7 @@ type Clause = {
   price: number | null;
   each: boolean;
   perHour: boolean;
+  source: string;
 };
 
 export function transcriptHasHebrew(text: string): boolean {
@@ -249,10 +250,6 @@ function normalizeToken(raw: string): string {
   let word = raw.trim().toLowerCase();
   word = word.replace(/^[^\p{L}\p{N}₪]+|[^\p{L}\p{N}₪]+$/gu, "");
   if (word === "ש״ח") return "שח";
-  if (word.startsWith("ו") && word.length > 2) {
-    const rest = word.slice(1);
-    if (isVavNumber(rest)) return rest;
-  }
   return word;
 }
 
@@ -263,6 +260,8 @@ function prepare(text: string): string {
     .replace(/(\d),(\d{3})(?!\d)/g, "$1$2")
     .replace(/(\d),(\d{1,2})(?!\d)/g, "$1.$2")
     .replace(/[־–—]/g, " ")
+    .replace(/ו-(?=\d)/g, "ו ")
+    .replace(/ו(?=\d)/g, "ו ")
     .replace(/₪/g, " ₪ ");
   return cleaned
     .replace(/[,;]/g, " \u0001 ")
@@ -272,13 +271,23 @@ function prepare(text: string): string {
 }
 
 function tokenizeWords(text: string): string[] {
-  return text
-    .split(/\s+/)
-    .map(normalizeToken)
-    .filter((word) => word.length > 0);
+  const out: string[] = [];
+  for (const raw of text.split(/\s+/)) {
+    const word = normalizeToken(raw);
+    if (word.length === 0) continue;
+    if (word.startsWith("ו") && word.length > 2) {
+      const rest = word.slice(1);
+      if (isVavNumber(rest) || /^\d+(?:\.\d+)?$/.test(rest)) {
+        out.push("ו", rest);
+        continue;
+      }
+    }
+    out.push(word);
+  }
+  return out;
 }
 
-function parseClause(words: string[]): Clause {
+function parseClause(words: string[], source: string): Clause {
   let hours: number | null = null;
   const nums: number[] = [];
   const kept: string[] = [];
@@ -310,6 +319,23 @@ function parseClause(words: string[]): Clause {
       continue;
     }
     if (FILLER.has(word)) continue;
+    if (word === "ו") {
+      const joined = readNumber(words, i + 1);
+      if (joined && nums.length > 0 && price == null) {
+        const after = words[joined.next];
+        const tail =
+          after == null ||
+          isCurrency(after) ||
+          isPerHourWord(after) ||
+          after === "כל" ||
+          after === "ליחידה";
+        if (tail) {
+          price = joined.value;
+          i = joined.next - 1;
+          continue;
+        }
+      }
+    }
     const hour = readHour(words, i);
     if (hour) {
       hours = hours ?? hour.hours;
@@ -329,7 +355,7 @@ function parseClause(words: string[]): Clause {
     }
     kept.push(word);
   }
-  return { hours, nums, words: kept, price, each, perHour };
+  return { hours, nums, words: kept, price, each, perHour, source };
 }
 
 function lineFromClauses(clauses: Clause[]): HebrewSpokenLine | null {
@@ -355,7 +381,12 @@ function lineFromClauses(clauses: Clause[]): HebrewSpokenLine | null {
       labour: true,
     };
   }
-  const name = words.join(" ").trim();
+  const spoken = clauses
+    .map((clause) => clause.source)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const name = words.join(" ").trim() || spoken;
   if (name.length === 0) return null;
   const unit = perHour || hours != null ? "hour" : each || nums.length > 0 ? "each" : "job";
   return {
@@ -399,7 +430,7 @@ export function parseHebrewSpokenLines(transcript: string): HebrewSpokenLine[] {
       .split("\u0001")
       .map((part) => part.trim())
       .filter((part) => part.length > 0)
-      .map((part) => parseClause(tokenizeWords(part)));
+      .map((part) => parseClause(tokenizeWords(part), part));
     lines.push(...linesFromClauses(clauses));
   }
   return lines;

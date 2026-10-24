@@ -151,6 +151,48 @@ describe('customerQuoteToDocument', () => {
     expect(doc.sections.some((section) => section.heading === 'Kitchen')).toBe(true);
   });
 
+  it('keeps a Hebrew private note off the customer document and the share payload', () => {
+    const jobNote = 'הקוד של השער 1234';
+    const lineNote = 'אל תגיד ללקוח על הצינור';
+    const roomNote = 'הערה פנימית למטבח';
+    const clientSentence = 'הארונות לא כלולים';
+    const payload = toCustomerQuotePayload({
+      customerPhone: null,
+      totalCents: 12000,
+      clientSentence,
+      privateNote: jobNote,
+      notes: 'הערה ישנה בטיוטה',
+      rooms: [
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          name: 'מטבח',
+          privateNote: roomNote,
+        },
+      ],
+      lineItems: [
+        {
+          name: 'שקעים',
+          quantity: 3,
+          unitPriceCents: 12000,
+          unit: 'each',
+          privateNote: lineNote,
+          roomId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        },
+      ],
+    });
+    const doc = customerQuoteToDocument(payload);
+    const haystack = `${JSON.stringify(payload)}\n${doc.html}\n${doc.text}`;
+    expect(haystack).toContain(clientSentence);
+    expect(haystack).toContain('שקעים');
+    expect(haystack).toContain('מטבח');
+    expect(haystack).not.toContain(jobNote);
+    expect(haystack).not.toContain(lineNote);
+    expect(haystack).not.toContain(roomNote);
+    expect(haystack).not.toContain('הערה ישנה בטיוטה');
+    expect(haystack).not.toContain('privateNote');
+    expect(customerPayloadHasPrivateNoteKey(payload)).toBe(false);
+  });
+
   it('leaves unknown prices blank and does not invent a line amount', () => {
     const payload = toCustomerQuotePayload({
       customerPhone: null,
