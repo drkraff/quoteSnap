@@ -45,7 +45,6 @@ export const QUOTE_ACTION_FLEX_GROW: Record<QuoteActionSlot, number> = {
 
 export type QuoteHandoff = 'idle' | 'file' | 'text';
 
-/** Sent detail minima plus padding and gaps are 349, which fits a 360 dp phone. */
 export function quoteActionRowFits(
   windowWidth: number,
   slots: readonly QuoteActionSlot[],

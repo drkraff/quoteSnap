@@ -486,7 +486,7 @@ export default function QuoteDetailScreen(): JSX.Element {
             label={copyingLink ? 'Copying…' : COPY_APPROVAL_LINK_LABEL}
             accessibilityLabel={COPY_APPROVAL_LINK_LABEL}
             onPress={() => { void handleCopyApprovalLink(); }}
-            disabled={copyingLink}
+            disabled={copyingLink || handoff !== 'idle'}
           />
         ) : null}
         <TextAction
@@ -495,7 +495,7 @@ export default function QuoteDetailScreen(): JSX.Element {
           label={handoff === 'text' ? TEXT_QUOTE_BUSY : TEXT_QUOTE_LABEL}
           accessibilityLabel={TEXT_QUOTE_A11Y}
           onPress={() => { void handleTextQuotePress(); }}
-          disabled={handoff !== 'idle' || copyingLink}
+          disabled={handoff !== 'idle' || copyingLink || duplicating}
         />
         <TextAction
           slot="duplicate"
@@ -503,7 +503,7 @@ export default function QuoteDetailScreen(): JSX.Element {
           accessibilityLabel={DUPLICATE_QUOTE_A11Y}
           accessibilityHint={DUPLICATE_QUOTE_HINT}
           onPress={() => { void handleDuplicatePress(); }}
-          disabled={duplicating}
+          disabled={duplicating || handoff !== 'idle'}
         />
       </QuoteActionBar>
       {headerMenu}
