@@ -140,9 +140,7 @@ export function LineItemRow({
                 accessibilityRole="button"
                 accessibilityLabel={`Edit name ${name}`}
               >
-                <Text style={styles.name} numberOfLines={2}>
-                  {name}
-                </Text>
+                <Text style={styles.name}>{name}</Text>
               </Pressable>
             )}
             {sourceTag ? (

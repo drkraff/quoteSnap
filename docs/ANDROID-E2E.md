@@ -53,8 +53,8 @@ The sample wav is a short tone, not a spoken quote. The emulator recording can b
 
 | Flow | What it checks |
 | --- | --- |
-| `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list |
-| `e2e/android/flows/02-voice-quote.yaml` | Tap **Record a quote** (the take starts on Describe the job; the flow does not tap the mic to start). Stay on the building draft until the stub lands, reopen that quote from Quotes, and require the last line (**Kitchen faucet**) fully on screen with its total tappable above the slim Send row. Then **Move to: Kitchen**, **Synced**, in-scroll totals with **Send** and **Copy approval link** still on screen, and the share sheet. Log out is in the header menu. |
+| `e2e/android/flows/01-signup.yaml` | Login screen, register, United States, plumbing hourly rate, skip catalog, quotes list with Type a quote |
+| `e2e/android/flows/02-voice-quote.yaml` | Quotes list shows **Type a quote**, then tap **Record a quote** (the take starts on Describe the job; the flow does not tap the mic to start). On the building screen, **Type a quote** stays visible until the stub lands. Reopen that quote from Quotes, and require the last line (**Kitchen faucet**) fully on screen with its total tappable above the slim Send row. Then **Move to: Kitchen**, **Synced**, in-scroll totals with **Send** and **Copy approval link** still on screen, and the share sheet. Log out is in the header menu. |
 | `e2e/android/flows/03-login.yaml` | Cold login as the same contractor and the synced quote is back |
 
 Screenshots are named `01-login` through `17-logged-in-quote`, plus `14b-totals` (totals in the scroll, Send and Copy approval link in the bottom row).

@@ -82,4 +82,7 @@ appId: com.quotesnap.app
     visible:
       id: quotes-record
     timeout: 30000
+- assertVisible:
+    id: quotes-type
+- assertVisible: "Type a quote"
 - takeScreenshot: 06-quotes

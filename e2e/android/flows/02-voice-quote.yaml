@@ -20,6 +20,9 @@ appId: com.quotesnap.app
     visible:
       id: quotes-record
     timeout: 180000
+- assertVisible:
+    id: quotes-type
+- assertVisible: "Type a quote"
 - tapOn:
     id: quotes-record
 - extendedWaitUntil:
@@ -42,6 +45,9 @@ appId: com.quotesnap.app
     visible:
       id: building-quote
     timeout: 20000
+- assertVisible:
+    id: building-type-quote
+- assertVisible: "Type a quote"
 - takeScreenshot: 09-building-quote
 # Stay on this draft. The Quotes list poller writes the stub line and Kitchen
 # room; the editor must apply rooms_json live without a relaunch.
