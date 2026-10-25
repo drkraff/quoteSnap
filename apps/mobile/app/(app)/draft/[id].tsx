@@ -269,6 +269,7 @@ function DraftScreen(): JSX.Element {
   const [copyingLink, setCopyingLink] = useState(false);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
+  const textingRef = useRef(false);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingQuoteRef = useRef(false);
   const flatListRef = useRef<FlatList>(null);
@@ -1442,28 +1443,33 @@ function DraftScreen(): JSX.Element {
   }
 
   async function handleTextQuotePress(): Promise<void> {
-    if (handoff !== 'idle') return;
-    const ready = await prepareDraftHandoff();
-    if (!ready.ok) return;
-    setHandoff('text');
+    if (handoff !== 'idle' || textingRef.current) return;
+    textingRef.current = true;
     try {
-      const result = await textCustomerQuote({
-        source: ready.source,
-        quote: ready.record,
-        online: isOnline(),
-        storedUrl: ready.record.approvalUrl,
-        syncDraft: () => ensureServerQuote(ready.source),
-        rememberUrl: rememberApprovalUrl,
-      });
-      if (!result.ok) {
-        Alert.alert(result.title, result.message);
-        return;
+      const ready = await prepareDraftHandoff();
+      if (!ready.ok) return;
+      setHandoff('text');
+      try {
+        const result = await textCustomerQuote({
+          source: ready.source,
+          quote: ready.record,
+          online: isOnline(),
+          storedUrl: ready.record.approvalUrl,
+          syncDraft: () => ensureServerQuote(ready.source),
+          rememberUrl: rememberApprovalUrl,
+        });
+        if (!result.ok) {
+          Alert.alert(result.title, result.message);
+          return;
+        }
+        if (result.marked === 'sent') setQuoteStatus('sent');
+      } catch {
+        Alert.alert(TEXT_QUOTE_ALERT_CANNOT, TEXT_QUOTE_CANNOT_OPEN);
+      } finally {
+        setHandoff('idle');
       }
-      if (result.marked === 'sent') setQuoteStatus('sent');
-    } catch {
-      Alert.alert(TEXT_QUOTE_ALERT_CANNOT, TEXT_QUOTE_CANNOT_OPEN);
     } finally {
-      setHandoff('idle');
+      textingRef.current = false;
     }
   }
 

@@ -36,12 +36,20 @@ export type SmsQuoteUrlInput = {
   approvalUrl: string;
 };
 
+/** Digits only. A plus counts only when it leads, and only once. No digits means no recipient. */
+function smsRecipient(phone: string | null): string {
+  if (phone == null) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (digits === '') return '';
+  return /^\s*\+/.test(phone) ? `+${digits}` : digits;
+}
+
 export function buildSmsQuoteUrl(input: SmsQuoteUrlInput): string {
   const approvalUrl = input.approvalUrl.trim();
   if (approvalUrl === '') {
     throw new Error('Blank approval URL');
   }
-  const recipient = input.phone == null ? '' : input.phone.replace(/[\s-]/g, '');
+  const recipient = smsRecipient(input.phone);
   const body = encodeURIComponent(`${TEXT_QUOTE_BODY_PREFIX} ${approvalUrl}`);
   // iOS Messages expects `&body=` even when the sms URL has no `?`.
   const delimiter = input.platform === 'android' ? '?' : '&';

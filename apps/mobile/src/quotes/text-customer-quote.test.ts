@@ -40,7 +40,7 @@ describe('buildSmsQuoteUrl', () => {
     expect(TEXT_QUOTE_BODY_PREFIX).toBe('Your quote is ready:');
   });
 
-  it('strips spaces and dashes, keeps a leading plus, and encodes the body once on Android', () => {
+  it('keeps digits and one leading plus, and encodes the body once on Android', () => {
     expect(buildSmsQuoteUrl({
       platform: 'android',
       phone: '+972 50-123-4567',
@@ -90,13 +90,40 @@ describe('buildSmsQuoteUrl', () => {
     );
   });
 
-  it('keeps parentheses in the recipient', () => {
+  it('drops parentheses and keeps the digits', () => {
     expect(buildSmsQuoteUrl({
       platform: 'android',
       phone: '(555) 123-4567',
       approvalUrl: APPROVAL_URL,
     })).toBe(
-      'sms:(555)1234567?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
+      'sms:5551234567?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
+    );
+  });
+
+  it('treats a phone with no digits as an empty recipient', () => {
+    expect(buildSmsQuoteUrl({
+      platform: 'android',
+      phone: 'abc',
+      approvalUrl: APPROVAL_URL,
+    })).toBe(
+      'sms:?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
+    );
+    expect(buildSmsQuoteUrl({
+      platform: 'ios',
+      phone: '+abc',
+      approvalUrl: APPROVAL_URL,
+    })).toBe(
+      'sms:&body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
+    );
+  });
+
+  it('encodes ampersand, question mark, hash, newline, and Hebrew in the body', () => {
+    expect(buildSmsQuoteUrl({
+      platform: 'android',
+      phone: null,
+      approvalUrl: 'https://quotes.example/q/a&b?c#d\nשלום',
+    })).toBe(
+      'sms:?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fa%26b%3Fc%23d%0A%D7%A9%D7%9C%D7%95%D7%9D',
     );
   });
 
@@ -290,7 +317,7 @@ describe('textCustomerQuote', () => {
     });
 
     expect(openURL).toHaveBeenCalledWith(
-      'sms:(555)1234567?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
+      'sms:5551234567?body=Your%20quote%20is%20ready%3A%20https%3A%2F%2Fquotes.example%2Fq%2Fabc',
     );
     expect(markSent).toHaveBeenCalledWith(quote, NOW, shareSentSnapshotFromSource(source));
     expect(result).toEqual({ ok: true, marked: 'sent' });

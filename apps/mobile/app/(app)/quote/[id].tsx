@@ -86,6 +86,7 @@ export default function QuoteDetailScreen(): JSX.Element {
   const locale = useContractorLocale();
   const online = useIsOnline();
   const duplicateGuard = useRef(createDuplicateTapGuard()).current;
+  const textingRef = useRef(false);
 
   const [quote, setQuote] = useState<QuoteDetailSnapshot | null>(null);
   const [lineItems, setLineItems] = useState<QuoteLineItemResponse[]>([]);
@@ -293,7 +294,8 @@ export default function QuoteDetailScreen(): JSX.Element {
   }
 
   async function handleTextQuotePress(): Promise<void> {
-    if (!quote || handoff !== 'idle') return;
+    if (!quote || handoff !== 'idle' || textingRef.current) return;
+    textingRef.current = true;
     setHandoff('text');
     try {
       const found = await findQuoteRecord(() => database.get<Quote>('quotes').find(id));
@@ -345,6 +347,7 @@ export default function QuoteDetailScreen(): JSX.Element {
     } catch {
       Alert.alert(TEXT_QUOTE_ALERT_CANNOT, TEXT_QUOTE_CANNOT_OPEN);
     } finally {
+      textingRef.current = false;
       setHandoff('idle');
     }
   }
