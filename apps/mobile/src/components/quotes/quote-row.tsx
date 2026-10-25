@@ -112,14 +112,13 @@ export function QuoteRow({
         style={({ pressed }) => [
           styles.row,
           isAiProcessing && styles.rowProcessing,
-          pressed && !isAiProcessing && styles.rowPressed,
+          pressed && styles.rowPressed,
         ]}
         onPress={() => {
-          if (!isAiProcessing) onPress(quote);
+          onPress(quote);
         }}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        disabled={isAiProcessing}
       >
         <View style={styles.copy}>
           <Text style={styles.phone} numberOfLines={1}>

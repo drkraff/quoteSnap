@@ -87,6 +87,12 @@ import {
 
 const queueFlight = createSingleFlight();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+const audioUploadsInFlight = new Set<string>();
+const audioUploadTails = new Set<Promise<void>>();
+
+function isAudioCreate(item: { entityType: string; action: string }): boolean {
+  return item.entityType === 'audio' && item.action === 'create';
+}
 
 async function stampQuoteServerRevision(
   quote: Quote | undefined,
@@ -845,31 +851,8 @@ async function pushQueueItem(item: SyncQueueItem, all: SyncQueueItem[]): Promise
   }
 }
 
-async function processQueueOnce(): Promise<void> {
-  if (!isOnline()) return;
-
+async function armRetryTimer(): Promise<void> {
   const collection = database.get<SyncQueueItem>('sync_queue_items');
-  const now = Date.now();
-  const all = await openQueueItems();
-  const due = all
-    .filter((item) =>
-      isQueueItemDue({ status: item.status, nextRetryAtMs: nextRetryAtMs(item) }, now),
-    )
-    .sort((a, b) => (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0));
-
-  const deferred: SyncQueueItem[] = [];
-  for (const item of due) {
-    if (item.status === 'destroyed') continue;
-    const outcome = await pushQueueItem(item, all);
-    if (outcome === 'deferred') deferred.push(item);
-  }
-
-  // A create earlier in this pass may have stamped serverId after a child waited.
-  for (const item of deferred) {
-    if (item.status === 'destroyed' || item.status === 'dead_letter') continue;
-    await pushQueueItem(item, all);
-  }
-
   const remaining = await collection
     .query(
       Q.or(
@@ -884,6 +867,59 @@ async function processQueueOnce(): Promise<void> {
       Date.now(),
     ),
   );
+}
+
+function startAudioUpload(item: SyncQueueItem, all: SyncQueueItem[]): void {
+  const key = item.entityId;
+  if (audioUploadsInFlight.has(key)) return;
+  audioUploadsInFlight.add(key);
+  const tail = (async () => {
+    try {
+      await pushQueueItem(item, all);
+    } finally {
+      audioUploadsInFlight.delete(key);
+      await armRetryTimer();
+    }
+  })();
+  audioUploadTails.add(tail);
+  void tail.finally(() => {
+    audioUploadTails.delete(tail);
+  });
+}
+
+async function processQueueOnce(): Promise<void> {
+  if (!isOnline()) return;
+
+  const now = Date.now();
+  const all = await openQueueItems();
+  const due = all
+    .filter((item) =>
+      isQueueItemDue({ status: item.status, nextRetryAtMs: nextRetryAtMs(item) }, now),
+    )
+    .sort((a, b) => (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0));
+  const foreground = due.filter((item) => !isAudioCreate(item));
+  const audio = due.filter(
+    (item) => isAudioCreate(item) && !audioUploadsInFlight.has(item.entityId),
+  );
+
+  const deferred: SyncQueueItem[] = [];
+  for (const item of foreground) {
+    if (item.status === 'destroyed') continue;
+    const outcome = await pushQueueItem(item, all);
+    if (outcome === 'deferred') deferred.push(item);
+  }
+
+  for (const item of deferred) {
+    if (item.status === 'destroyed' || item.status === 'dead_letter') continue;
+    await pushQueueItem(item, all);
+  }
+
+  await armRetryTimer();
+
+  for (const item of audio) {
+    if (item.status === 'destroyed') continue;
+    startAudioUpload(item, all);
+  }
 }
 
 /**
@@ -917,7 +953,10 @@ export async function retainQueuedWorkForContractor(contractorId: string): Promi
 
 export async function processQueue(): Promise<void> {
   if (!isOnline()) return;
-  return queueFlight.run(processQueueOnce);
+  await queueFlight.run(processQueueOnce);
+  if (audioUploadTails.size > 0) {
+    await Promise.all([...audioUploadTails]);
+  }
 }
 
 export function initSyncQueue(): () => void {
@@ -988,6 +1027,8 @@ export async function discardDeadLetterItem(item: SyncQueueItem): Promise<void> 
 
 export function resetSyncQueueForTests(): void {
   queueFlight.reset();
+  audioUploadsInFlight.clear();
+  audioUploadTails.clear();
   if (retryTimer) {
     clearTimeout(retryTimer);
     retryTimer = null;

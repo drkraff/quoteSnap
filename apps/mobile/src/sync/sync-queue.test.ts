@@ -199,6 +199,61 @@ function makeDraft(overrides: Partial<FakeDraft> = {}): FakeDraft {
   return draft;
 }
 
+const EQ_FIELD: Record<string, string> = {
+  id: 'id',
+  entity_id: 'entityId',
+  entity_type: 'entityType',
+  status: 'status',
+  quote_id: 'quoteId',
+  server_id: 'serverId',
+  contractor_id: 'contractorId',
+};
+
+function whereEqFilters(clauses: unknown[]): { field: string; value: unknown }[] | null {
+  const filters: { field: string; value: unknown }[] = [];
+  for (const clause of clauses) {
+    if (!clause || typeof clause !== 'object') return null;
+    const node = clause as {
+      type?: string;
+      left?: string;
+      comparison?: { operator?: string; right?: unknown };
+    };
+    if (node.type === 'sortBy') continue;
+    if (node.type !== 'where' || node.comparison?.operator !== 'eq' || typeof node.left !== 'string') {
+      return null;
+    }
+    const field = EQ_FIELD[node.left];
+    if (!field) return null;
+    const right = node.comparison.right;
+    const value =
+      right && typeof right === 'object' && 'value' in right
+        ? (right as { value: unknown }).value
+        : right;
+    filters.push({ field, value });
+  }
+  return filters;
+}
+
+function filterRows<T extends object>(rows: T[], clauses: unknown[]): T[] {
+  const filters = whereEqFilters(clauses);
+  if (!filters || filters.length === 0) return rows;
+  return rows.filter((row) =>
+    filters.every((filter) => {
+      const record = row as Record<string, unknown>;
+      if (!Object.prototype.hasOwnProperty.call(record, filter.field)) return true;
+      return record[filter.field] === filter.value;
+    }),
+  );
+}
+
+async function flushTicks(times: number): Promise<void> {
+  for (let i = 0; i < times; i += 1) {
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+}
+
 describe('processQueue', () => {
   let queueItems: FakeQueueItem[];
   let quotes: FakeQuote[];
@@ -233,12 +288,17 @@ describe('processQueue', () => {
     mockAuthState.refreshSession.mockResolvedValue(false);
     resetServerRevisionsForTests();
     mockedDatabase.get.mockImplementation((table: string) => ({
-      query: () => ({
+      query: (...clauses: unknown[]) => ({
         fetch: async () => {
-          if (table === 'sync_queue_items') return queueItems.filter((i) => i.status !== 'destroyed');
-          if (table === 'quotes') return quotes;
-          if (table === 'drafts') return drafts;
-          if (table === 'catalog_items') return catalogItems;
+          if (table === 'sync_queue_items') {
+            return filterRows(
+              queueItems.filter((i) => i.status !== 'destroyed'),
+              clauses,
+            );
+          }
+          if (table === 'quotes') return filterRows(quotes, clauses);
+          if (table === 'drafts') return filterRows(drafts, clauses);
+          if (table === 'catalog_items') return filterRows(catalogItems, clauses);
           return [];
         },
         fetchCount: async () => queueItems.filter((i) => i.status === 'pending').length,
@@ -771,6 +831,253 @@ describe('processQueue', () => {
     expect(dead.status).toBe('destroyed');
     expect(quote.status).toBe('ai_processing');
     expect(quote.voiceJobId).toBe('job-reuse');
+  });
+
+  it('syncs a typed draft with unique line ids while queued voice uploads are still in flight', async () => {
+    const voiceA = makeQuote({
+      id: 'voice-a',
+      status: 'ai_processing',
+      serverId: null,
+      totalCents: 0,
+      voiceJobId: null,
+    });
+    const voiceB = makeQuote({
+      id: 'voice-b',
+      status: 'ai_processing',
+      serverId: null,
+      totalCents: 0,
+      voiceJobId: null,
+    });
+    const typed = makeQuote({
+      id: 'typed-q',
+      status: 'draft_local',
+      serverId: null,
+      totalCents: 28500,
+    });
+    const typedLines = [
+      {
+        name: 'Faucet',
+        quantity: 1,
+        unit: 'each',
+        unitPriceCents: 8500,
+        catalogItemId: 'line-0',
+        clientId: 'line-0',
+      },
+      {
+        name: 'Labor',
+        quantity: 2,
+        unit: 'hour',
+        unitPriceCents: 10000,
+        catalogItemId: 'line-0',
+        clientId: 'line-0',
+      },
+    ];
+    const draft = makeDraft({
+      id: 'typed-d',
+      quoteId: 'typed-q',
+      lineItemsJson: JSON.stringify(typedLines),
+    });
+    quotes = [voiceA, voiceB, typed];
+    drafts = [draft];
+    mockedIsOnline.mockReturnValue(false);
+
+    await enqueue({
+      entityType: 'audio',
+      entityId: 'voice-a',
+      action: 'create',
+      payload: { filePath: '/tmp/a.m4a', quoteLocalId: 'voice-a' },
+    });
+    await enqueue({
+      entityType: 'audio',
+      entityId: 'voice-b',
+      action: 'create',
+      payload: { filePath: '/tmp/b.m4a', quoteLocalId: 'voice-b' },
+    });
+    await enqueue({
+      entityType: 'quote',
+      entityId: 'typed-q',
+      action: 'create',
+      payload: { status: 'draft_local', totalCents: 28500 },
+    });
+    await enqueue({
+      entityType: 'draft',
+      entityId: 'typed-d',
+      action: 'update',
+      payload: { lineItemsJson: JSON.stringify(typedLines), totalCents: 28500 },
+    });
+
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    expect(mockedCreateQuoteOnServer).not.toHaveBeenCalled();
+    const audioRows = queueItems.filter((row) => row.entityType === 'audio' && row.status === 'pending');
+    expect(audioRows).toHaveLength(2);
+    expect(JSON.parse(audioRows[0]!.payloadJson).quoteLocalId).toBe('voice-a');
+    expect(JSON.parse(audioRows[1]!.payloadJson).quoteLocalId).toBe('voice-b');
+
+    const byEntity = (entityType: string, entityId: string) =>
+      queueItems.find((row) => row.entityType === entityType && row.entityId === entityId);
+    byEntity('audio', 'voice-a')!.createdAt = new Date(1000);
+    byEntity('audio', 'voice-b')!.createdAt = new Date(2000);
+    byEntity('quote', 'typed-q')!.createdAt = new Date(3000);
+    byEntity('draft', 'typed-d')!.createdAt = new Date(4000);
+
+    const uploaded: string[] = [];
+    const pendingUploads = new Map<string, (value: { jobId: string; quoteId: string }) => void>();
+    const seen = { createsBeforeUpload: -1 };
+    const outcomeFor = (filePath: string) =>
+      filePath.endsWith('b.m4a')
+        ? { jobId: 'job-b', quoteId: 'server-voice-b' }
+        : { jobId: 'job-a', quoteId: 'server-voice-a' };
+    mockedUploadAudio.mockImplementation((filePath: string) => {
+      uploaded.push(filePath);
+      if (seen.createsBeforeUpload < 0) {
+        seen.createsBeforeUpload = mockedCreateQuoteOnServer.mock.calls.length;
+      }
+      return new Promise((resolve) => {
+        pendingUploads.set(filePath, resolve);
+      });
+    });
+    let serverUpdatedAt = '2026-10-08T00:00:00.000Z';
+    mockedCreateQuoteOnServer.mockImplementation(async (body: { clientKey?: string }) => ({
+      id: body.clientKey === 'typed-q' ? 'server-typed' : 'server-other',
+      status: 'draft_local',
+      updatedAt: serverUpdatedAt,
+    }));
+    mockedUpdateQuoteOnServer.mockImplementation(async () => {
+      serverUpdatedAt = '2026-10-08T00:00:01.000Z';
+      return {
+        id: 'server-typed',
+        status: 'draft_local',
+        updatedAt: serverUpdatedAt,
+      };
+    });
+    mockedFetchQuote.mockImplementation(async () => ({
+      quote: {
+        id: 'server-typed',
+        status: 'draft_local',
+        customerPhone: null,
+        totalCents: 0,
+        createdAt: '2026-10-08T00:00:00.000Z',
+        updatedAt: serverUpdatedAt,
+        sentAt: null,
+        voiceJobId: null,
+      },
+      lineItems: [],
+    }));
+
+    let syncing: Promise<void> | undefined;
+    const finishUploads = () => {
+      mockedUploadAudio.mockImplementation(async (filePath: string) => {
+        if (!uploaded.includes(filePath)) uploaded.push(filePath);
+        return outcomeFor(filePath);
+      });
+      for (const [filePath, resolve] of pendingUploads) {
+        resolve(outcomeFor(filePath));
+      }
+      pendingUploads.clear();
+    };
+
+    mockedIsOnline.mockReturnValue(true);
+    try {
+      syncing = processQueue();
+      for (
+        let i = 0;
+        i < 50 &&
+        (mockedCreateQuoteOnServer.mock.calls.length === 0 || mockedUploadAudio.mock.calls.length === 0);
+        i += 1
+      ) {
+        await flushTicks(1);
+      }
+
+      expect(seen.createsBeforeUpload).toBeGreaterThan(0);
+      expect(mockedCreateQuoteOnServer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientKey: 'typed-q',
+          status: 'draft_local',
+          totalCents: 28500,
+        }),
+      );
+
+      const firstPut = mockedUpdateQuoteOnServer.mock.calls[0] as
+        | [string, { lineItems: { name: string; quantity: number; unitPriceCents: number; clientId?: string }[] }]
+        | undefined;
+      expect(firstPut?.[0]).toBe('server-typed');
+      const firstLines = firstPut?.[1].lineItems ?? [];
+      expect(firstLines.map((line) => line.clientId)).toEqual([
+        expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+        expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+      ]);
+      expect(new Set(firstLines.map((line) => line.clientId)).size).toBe(2);
+      expect(firstLines.map((line) => line.clientId)).not.toContain('line-0');
+      expect(firstLines.find((line) => line.name === 'Faucet')).toMatchObject({
+        quantity: 1,
+        unitPriceCents: 8500,
+      });
+      expect(firstLines.find((line) => line.name === 'Labor')).toMatchObject({
+        quantity: 2,
+        unitPriceCents: 10000,
+      });
+      expect(voiceA.serverId).toBeNull();
+      expect(voiceB.serverId).toBeNull();
+      expect(voiceA.status).toBe('ai_processing');
+      expect(voiceB.status).toBe('ai_processing');
+      expect(typed.serverId).toBe('server-typed');
+
+      const edited = firstLines.map((line) =>
+        line.name === 'Faucet' ? { ...line, quantity: 3 } : line,
+      );
+      await enqueue({
+        entityType: 'draft',
+        entityId: 'typed-d',
+        action: 'update',
+        payload: { lineItemsJson: JSON.stringify(edited), totalCents: 45500 },
+      });
+      for (let i = 0; i < 40 && mockedUpdateQuoteOnServer.mock.calls.length < 2; i += 1) {
+        await flushTicks(1);
+      }
+
+      const secondPut = mockedUpdateQuoteOnServer.mock.calls[1] as
+        | [string, { totalCents?: number; lineItems: { name: string; quantity: number; unitPriceCents: number; clientId?: string }[] }]
+        | undefined;
+      expect(secondPut?.[0]).toBe('server-typed');
+      expect(secondPut?.[1].totalCents).toBe(45500);
+      const secondLines = secondPut?.[1].lineItems ?? [];
+      expect(secondLines.find((line) => line.name === 'Faucet')).toMatchObject({
+        quantity: 3,
+        unitPriceCents: 8500,
+      });
+      expect(secondLines.find((line) => line.name === 'Labor')).toMatchObject({
+        quantity: 2,
+        unitPriceCents: 10000,
+      });
+      expect(secondLines.map((line) => line.clientId).sort()).toEqual(
+        firstLines.map((line) => line.clientId).sort(),
+      );
+
+      finishUploads();
+      await syncing;
+      await flushTicks(10);
+
+      expect(uploaded).toEqual(['/tmp/a.m4a', '/tmp/b.m4a']);
+      expect(voiceA.voiceJobId).toBe('job-a');
+      expect(voiceA.serverId).toBe('server-voice-a');
+      expect(voiceB.voiceJobId).toBe('job-b');
+      expect(voiceB.serverId).toBe('server-voice-b');
+      expect(voiceA.totalCents).toBe(0);
+      expect(voiceB.totalCents).toBe(0);
+      expect(voiceA.status).toBe('ai_processing');
+      expect(typed.serverId).toBe('server-typed');
+    } finally {
+      finishUploads();
+      if (syncing) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1000);
+          syncing!.catch(() => undefined).then(() => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
+    }
   });
 
   it('does not yank a manual draft back to processing when leftover audio dead-letters', async () => {

@@ -14,7 +14,7 @@ import {
   Linking,
 } from 'react-native';
 import { confidenceTier } from '../../../src/utils/confidence';
-import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect, type Href } from 'expo-router';
 import { Q } from '@nozbe/watermelondb';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
@@ -206,6 +206,7 @@ import { typedPriceSource } from '../../../src/utils/price-source';
 import { colors, spacing, typography } from '../../../src/theme/tokens';
 import { BuildingQuoteState } from '../../../src/components/quotes/building-quote-state';
 import { showBuildingQuote } from '../../../src/quotes/building-quote';
+import { createOfflineTypedQuote } from '../../../src/quotes/manual-quote';
 import { liveDraftQuoteFields } from '../../../src/quotes/live-draft-quote';
 import {
   RESUME_KIND_DRAFT,
@@ -260,6 +261,7 @@ function DraftScreen(): JSX.Element {
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingQuoteRef = useRef(false);
   const flatListRef = useRef<FlatList>(null);
   const quoteRef = useRef<Quote | null>(null);
   const draftEditorFocusedRef = useRef(false);
@@ -1496,10 +1498,22 @@ function DraftScreen(): JSX.Element {
     );
   }
 
+  async function startTypedQuote(): Promise<void> {
+    if (typingQuoteRef.current) return;
+    typingQuoteRef.current = true;
+    try {
+      const contractorId = useAuthStore.getState().contractor?.id ?? '';
+      const quoteId = await createOfflineTypedQuote(contractorId);
+      router.push(`/draft/${quoteId}` as Href);
+    } finally {
+      typingQuoteRef.current = false;
+    }
+  }
+
   if (showBuildingQuote({ status: quoteStatus, lineCount: lineItems.length })) {
     return (
       <>
-        <BuildingQuoteState />
+        <BuildingQuoteState onTypeQuote={() => { void startTypedQuote(); }} />
         {headerMenu}
       </>
     );
