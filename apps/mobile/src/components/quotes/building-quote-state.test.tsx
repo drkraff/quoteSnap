@@ -8,7 +8,7 @@ describe('BuildingQuoteState', () => {
     const onTypeQuote = jest.fn();
     let renderer: ReactTestRenderer;
     act(() => {
-      renderer = create(React.createElement(BuildingQuoteState, { onTypeQuote } as never));
+      renderer = create(<BuildingQuoteState onTypeQuote={onTypeQuote} />);
     });
 
     const tree = JSON.stringify(renderer!.toJSON());

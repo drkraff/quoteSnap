@@ -209,8 +209,8 @@ const EQ_FIELD: Record<string, string> = {
   contractor_id: 'contractorId',
 };
 
-function whereEqFilters(clauses: unknown[]): Array<{ field: string; value: unknown }> | null {
-  const filters: Array<{ field: string; value: unknown }> = [];
+function whereEqFilters(clauses: unknown[]): { field: string; value: unknown }[] | null {
+  const filters: { field: string; value: unknown }[] = [];
   for (const clause of clauses) {
     if (!clause || typeof clause !== 'object') return null;
     const node = clause as {
@@ -936,29 +936,33 @@ describe('processQueue', () => {
         pendingUploads.set(filePath, resolve);
       });
     });
+    let serverUpdatedAt = '2026-10-08T00:00:00.000Z';
     mockedCreateQuoteOnServer.mockImplementation(async (body: { clientKey?: string }) => ({
       id: body.clientKey === 'typed-q' ? 'server-typed' : 'server-other',
       status: 'draft_local',
-      updatedAt: '2026-10-08T00:00:00.000Z',
+      updatedAt: serverUpdatedAt,
     }));
-    mockedUpdateQuoteOnServer.mockImplementation(async () => ({
-      id: 'server-typed',
-      status: 'draft_local',
-      updatedAt: '2026-10-08T00:00:01.000Z',
-    }));
-    mockedFetchQuote.mockResolvedValue({
+    mockedUpdateQuoteOnServer.mockImplementation(async () => {
+      serverUpdatedAt = '2026-10-08T00:00:01.000Z';
+      return {
+        id: 'server-typed',
+        status: 'draft_local',
+        updatedAt: serverUpdatedAt,
+      };
+    });
+    mockedFetchQuote.mockImplementation(async () => ({
       quote: {
         id: 'server-typed',
         status: 'draft_local',
         customerPhone: null,
         totalCents: 0,
         createdAt: '2026-10-08T00:00:00.000Z',
-        updatedAt: '2026-10-08T00:00:00.000Z',
+        updatedAt: serverUpdatedAt,
         sentAt: null,
         voiceJobId: null,
       },
       lineItems: [],
-    });
+    }));
 
     let syncing: Promise<void> | undefined;
     const finishUploads = () => {
@@ -994,7 +998,7 @@ describe('processQueue', () => {
       );
 
       const firstPut = mockedUpdateQuoteOnServer.mock.calls[0] as
-        | [string, { lineItems: Array<{ name: string; quantity: number; unitPriceCents: number; clientId?: string }> }]
+        | [string, { lineItems: { name: string; quantity: number; unitPriceCents: number; clientId?: string }[] }]
         | undefined;
       expect(firstPut?.[0]).toBe('server-typed');
       const firstLines = firstPut?.[1].lineItems ?? [];
@@ -1032,7 +1036,7 @@ describe('processQueue', () => {
       }
 
       const secondPut = mockedUpdateQuoteOnServer.mock.calls[1] as
-        | [string, { totalCents?: number; lineItems: Array<{ name: string; quantity: number; unitPriceCents: number; clientId?: string }> }]
+        | [string, { totalCents?: number; lineItems: { name: string; quantity: number; unitPriceCents: number; clientId?: string }[] }]
         | undefined;
       expect(secondPut?.[0]).toBe('server-typed');
       expect(secondPut?.[1].totalCents).toBe(45500);

@@ -41,10 +41,13 @@ describe('QuoteRow', () => {
       );
     });
 
-    const row = renderer!.root.findByProps({ testID: 'quote-row' });
-    expect(row.props.disabled).not.toBe(true);
+    const row = renderer!.root.findByProps({
+      accessibilityLabel: 'Saved on phone - will sync when online',
+    });
+    const props = row.props as { disabled?: boolean; onPress: () => void };
+    expect(props.disabled).not.toBe(true);
     act(() => {
-      row.props.onPress();
+      props.onPress();
     });
     expect(onPress).toHaveBeenCalledWith(quote);
   });

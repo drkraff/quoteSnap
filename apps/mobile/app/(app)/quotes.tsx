@@ -17,6 +17,7 @@ import { Quote } from '../../src/db/models/quote';
 import { Draft } from '../../src/db/models/draft';
 import { SyncQueueItem } from '../../src/db/models/sync-queue-item';
 import { enqueue } from '../../src/sync/sync-queue';
+import { createOfflineTypedQuote } from '../../src/quotes/manual-quote';
 import { useContractorLocale } from '../../src/money/use-contractor-locale';
 import { useAuthStore } from '../../src/store/auth-store';
 import { QuoteRow } from '../../src/components/quotes/quote-row';
@@ -503,28 +504,7 @@ export default function QuotesScreen(): JSX.Element {
     setIsCreating(true);
     try {
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
-      const quoteCollection = database.get<Quote>('quotes');
-      const draftCollection = database.get<Draft>('drafts');
-      let newQuoteId: string = '';
-      await database.write(async () => {
-        const newQuote = await quoteCollection.create((r) => {
-          r.contractorId = contractorId;
-          r.status = 'draft_local';
-          r.totalCents = 0;
-          r.isArchived = false;
-        });
-        newQuoteId = newQuote.id;
-        await draftCollection.create((r) => {
-          r.quoteId = newQuote.id;
-          r.lineItemsJson = '[]';
-        });
-      });
-      await enqueue({
-        entityType: 'quote',
-        entityId: newQuoteId,
-        action: 'create',
-        payload: { status: 'draft_local', totalCents: 0 },
-      });
+      const newQuoteId = await createOfflineTypedQuote(contractorId);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       router.push(`/draft/${newQuoteId}` as any);
     } finally {

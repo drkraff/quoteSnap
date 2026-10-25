@@ -8,6 +8,7 @@ const quotesScreen = fs.readFileSync(
   path.join(__dirname, '../../app/(app)/quotes.tsx'),
   'utf8',
 );
+const manualQuote = fs.readFileSync(path.join(__dirname, 'manual-quote.ts'), 'utf8');
 const readyScreen = fs.readFileSync(
   path.join(__dirname, '../../app/(auth)/onboarding/ready.tsx'),
   'utf8',
@@ -32,9 +33,12 @@ describe('skippable catalog does not block quote create', () => {
   });
 
   it('Manual Quote create payload does not require catalog items', () => {
-    expect(quotesScreen).toContain("payload: { status: 'draft_local', totalCents: 0 }");
-    expect(quotesScreen).toMatch(/r\.status = 'draft_local'/);
-    expect(quotesScreen).toMatch(/r\.lineItemsJson = '\[\]'/);
+    expect(quotesScreen).toContain('createOfflineTypedQuote');
+    expect(manualQuote).toContain("payload: { status: 'draft_local', totalCents: 0 }");
+    expect(manualQuote).toMatch(/record\.status = 'draft_local'/);
+    expect(manualQuote).toMatch(/record\.lineItemsJson = '\[\]'/);
+    expect(manualQuote).not.toMatch(/catalogItems\.length/);
+    expect(manualQuote).not.toMatch(/itemCount/);
     expect(quotesScreen).not.toMatch(/catalogItems\.length/);
     expect(quotesScreen).not.toMatch(/itemCount/);
     expect(draftReadyLocalFields('[]')).toEqual({ status: 'draft_local', totalCents: 0 });

@@ -1,27 +1,32 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BUILDING_QUOTE_BODY, BUILDING_QUOTE_TITLE } from '../../quotes/building-quote';
-import { colors, radius, spacing, typography } from '../../theme/tokens';
+import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../../theme/tokens';
 
 const SKELETON_WIDTHS = [280, 220, 168] as const;
 
-/** Shown the moment a recording is queued. Lines replace it when the draft JSON arrives. */
-export function BuildingQuoteState(): JSX.Element {
+export function BuildingQuoteState({ onTypeQuote }: { onTypeQuote: () => void }): JSX.Element {
   return (
-    <View
-      testID="building-quote"
-      style={styles.screen}
-      accessibilityRole="progressbar"
-      accessibilityLabel={BUILDING_QUOTE_TITLE}
-    >
-      <Text style={styles.title}>{BUILDING_QUOTE_TITLE}</Text>
-      <Text style={styles.body}>{BUILDING_QUOTE_BODY}</Text>
-      <View style={styles.lines}>
-        {SKELETON_WIDTHS.map((width) => (
-          <View key={width} style={styles.row}>
-            <View style={[styles.bar, { width }]} />
-          </View>
-        ))}
+    <View testID="building-quote" style={styles.screen}>
+      <View accessibilityRole="progressbar" accessibilityLabel={BUILDING_QUOTE_TITLE}>
+        <Text style={styles.title}>{BUILDING_QUOTE_TITLE}</Text>
+        <Text style={styles.body}>{BUILDING_QUOTE_BODY}</Text>
+        <View style={styles.lines}>
+          {SKELETON_WIDTHS.map((width) => (
+            <View key={width} style={styles.row}>
+              <View style={[styles.bar, { width }]} />
+            </View>
+          ))}
+        </View>
       </View>
+      <Pressable
+        testID="building-type-quote"
+        style={styles.typeQuote}
+        onPress={onTypeQuote}
+        accessibilityRole="button"
+        accessibilityLabel="Type a quote"
+      >
+        <Text style={styles.typeQuoteText}>Type a quote</Text>
+      </Pressable>
     </View>
   );
 }
@@ -61,5 +66,18 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     backgroundColor: colors.border,
+  },
+  typeQuote: {
+    marginTop: spacing.lg,
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.md,
+  },
+  typeQuoteText: {
+    color: colors.text,
+    fontSize: typography.body.fontSize,
+    fontWeight: '700',
+    lineHeight: typography.body.lineHeight,
   },
 });
