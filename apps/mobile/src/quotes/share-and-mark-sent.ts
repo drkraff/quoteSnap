@@ -51,6 +51,7 @@ export type ShareAndMarkSentOptions = {
 export type ConfirmShareSentDeps = {
   platform?: string;
   alert?: typeof Alert.alert;
+  body?: string;
 };
 
 /**
@@ -64,7 +65,7 @@ export function defaultConfirmShareSent(
   return new Promise((resolve) => {
     alert(
       SHARE_QUOTE_CONFIRM_SENT_TITLE,
-      SHARE_QUOTE_CONFIRM_SENT_BODY,
+      deps.body ?? SHARE_QUOTE_CONFIRM_SENT_BODY,
       [
         {
           text: SHARE_QUOTE_CONFIRM_SENT_NO,
