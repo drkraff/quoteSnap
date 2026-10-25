@@ -41,6 +41,10 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'com.quotesnap.app',
+    infoPlist: {
+      // Scheme name only. canOpenURL still passes `sms:` with the colon.
+      LSApplicationQueriesSchemes: ['sms'],
+    },
   },
   android: {
     adaptiveIcon: {
@@ -76,6 +80,7 @@ const config: ExpoConfig = {
     ['@morrowdigital/watermelondb-expo-plugin', { disableJsi: true }],
     // Pins the Android Kotlin version the WatermelonDB native build needs.
     ['expo-build-properties', { android: { kotlinVersion: '1.9.24' } }],
+    './with-sms-queries',
   ],
   experiments: {
     typedRoutes: true,
