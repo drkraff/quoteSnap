@@ -1,12 +1,3 @@
-/**
- * Hebrew (and Hebrew-with-digits) quote lines, read from the transcript.
- *
- * Quantity and price are separate numbers: "שלושה" is 3 and "מאה עשרים"
- * is 120, never 3.20. An item name stays the words that were spoken.
- * "החלפת …" is a replacement line, not an exclusion. A spoken labour
- * rate is the sell price. Nothing is added when the words are not there.
- */
-
 import { isStorableQuantity, POSTGRES_INTEGER_MAX } from "../quotes/integer-money.js";
 import type { AILineItem } from "../types/voice.js";
 import { SYNTHESIZED_LABOR_NAME, parseSpokenHours } from "../workers/voice-price-attach.js";
@@ -77,6 +68,7 @@ type Clause = {
   nums: number[];
   words: string[];
   price: number | null;
+  conjunctionPrice: boolean;
   each: boolean;
   perHour: boolean;
   source: string;
@@ -115,7 +107,11 @@ function isCurrency(word: string): boolean {
     word === "₪" ||
     word === "nis" ||
     word === "shekel" ||
-    word === "shekels"
+    word === "shekels" ||
+    word === "dollar" ||
+    word === "dollars" ||
+    word === "buck" ||
+    word === "bucks"
   );
 }
 
@@ -225,7 +221,86 @@ function readNumber(words: string[], index: number): { value: number; next: numb
   }
   if (TENS[word] != null) return addOnesAfterTens(words, index + 1, TENS[word]);
   if (ones != null) return { value: ones, next: index + 1 };
+  return readEnglishNumber(words, index);
+}
+
+const EN_ONES: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+};
+
+const EN_TEENS: Record<string, number> = {
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+};
+
+const EN_TENS: Record<string, number> = {
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
+};
+
+function readEnglishSmall(words: string[], index: number): { value: number; next: number } | null {
+  const word = words[index];
+  if (word == null) return null;
+  const teen = EN_TEENS[word];
+  if (teen != null) return { value: teen, next: index + 1 };
+  const tens = EN_TENS[word];
+  if (tens != null) {
+    const ones = EN_ONES[words[index + 1] ?? ""];
+    if (ones != null) return { value: tens + ones, next: index + 2 };
+    return { value: tens, next: index + 1 };
+  }
+  const ones = EN_ONES[word];
+  if (ones != null) return { value: ones, next: index + 1 };
   return null;
+}
+
+function readEnglishNumber(words: string[], index: number): { value: number; next: number } | null {
+  const word = words[index];
+  if (word == null) return null;
+  const hundredLead =
+    word === "hundred" ||
+    ((word === "a" || word === "an" || EN_ONES[word] != null) && words[index + 1] === "hundred");
+  if (!hundredLead) return readEnglishSmall(words, index);
+  let mult = 1;
+  let cursor = index;
+  if (word !== "hundred") {
+    const mapped = word === "a" || word === "an" ? 1 : EN_ONES[word];
+    if (mapped == null) return null;
+    mult = mapped;
+    cursor = index + 1;
+  }
+  cursor += 1;
+  const amount = mult * 100;
+  if (words[cursor] === "and") {
+    const small = readEnglishSmall(words, cursor + 1);
+    if (small) return { value: amount + small.value, next: small.next };
+    return { value: amount, next: cursor };
+  }
+  const small = readEnglishSmall(words, cursor);
+  if (small) return { value: amount + small.value, next: small.next };
+  return { value: amount, next: cursor };
 }
 
 function readHour(words: string[], index: number): { hours: number; next: number } | null {
@@ -292,6 +367,7 @@ function parseClause(words: string[], source: string): Clause {
   const nums: number[] = [];
   const kept: string[] = [];
   let price: number | null = null;
+  let conjunctionPrice = false;
   let each = false;
   let perHour = false;
   for (let i = 0; i < words.length; i++) {
@@ -319,7 +395,7 @@ function parseClause(words: string[], source: string): Clause {
       continue;
     }
     if (FILLER.has(word)) continue;
-    if (word === "ו") {
+    if (word === "ו" || word === "and") {
       const joined = readNumber(words, i + 1);
       if (joined && nums.length > 0 && price == null) {
         const after = words[joined.next];
@@ -328,9 +404,11 @@ function parseClause(words: string[], source: string): Clause {
           isCurrency(after) ||
           isPerHourWord(after) ||
           after === "כל" ||
-          after === "ליחידה";
+          after === "ליחידה" ||
+          after === "each";
         if (tail) {
           price = joined.value;
+          conjunctionPrice = true;
           i = joined.next - 1;
           continue;
         }
@@ -355,7 +433,7 @@ function parseClause(words: string[], source: string): Clause {
     }
     kept.push(word);
   }
-  return { hours, nums, words: kept, price, each, perHour, source };
+  return { hours, nums, words: kept, price, conjunctionPrice, each, perHour, source };
 }
 
 function lineFromClauses(clauses: Clause[]): HebrewSpokenLine | null {
@@ -420,20 +498,24 @@ function linesFromClauses(clauses: Clause[]): HebrewSpokenLine[] {
   return lines;
 }
 
-export function parseHebrewSpokenLines(transcript: string): HebrewSpokenLine[] {
-  if (!transcriptHasHebrew(transcript)) return [];
+function sentencesOf(transcript: string): Clause[][] {
   const prepared = prepare(transcript);
   if (prepared.length === 0) return [];
-  const lines: HebrewSpokenLine[] = [];
+  const sentences: Clause[][] = [];
   for (const sentence of prepared.split("\u0002")) {
     const clauses = sentence
       .split("\u0001")
       .map((part) => part.trim())
       .filter((part) => part.length > 0)
       .map((part) => parseClause(tokenizeWords(part), part));
-    lines.push(...linesFromClauses(clauses));
+    if (clauses.length > 0) sentences.push(clauses);
   }
-  return lines;
+  return sentences;
+}
+
+export function parseHebrewSpokenLines(transcript: string): HebrewSpokenLine[] {
+  if (!transcriptHasHebrew(transcript)) return [];
+  return sentencesOf(transcript).flatMap((clauses) => linesFromClauses(clauses));
 }
 
 function aliasKeys(name: string): string[] {
@@ -454,19 +536,10 @@ function matchCatalog(name: string, catalog: VoiceCatalogHint[]): VoiceCatalogHi
   return hits.find((item) => keys.includes(item.name.trim().toLowerCase())) ?? null;
 }
 
-/**
- * When the transcript is Hebrew, the spoken clauses replace model lines.
- * Returns null when there is no Hebrew priced (or hour) line to apply,
- * so English extracts keep the existing path.
- */
-export function applyHebrewSpokenExtract(
-  transcript: string,
-  _modelItems: AILineItem[],
+function resultFromLines(
+  parsed: HebrewSpokenLine[],
   catalog?: VoiceCatalogHint[] | null,
-): { items: AILineItem[]; spokenHours: number | null } | null {
-  if (!hasHebrewBeyondCurrency(transcript)) return null;
-  const parsed = parseHebrewSpokenLines(transcript);
-  if (parsed.length === 0) return null;
+): { items: AILineItem[]; spokenHours: number | null } {
   const items: AILineItem[] = parsed.map((line) => {
     const hit = line.labour ? null : matchCatalog(line.name, catalog ?? []);
     return {
@@ -485,4 +558,38 @@ export function applyHebrewSpokenExtract(
     items,
     spokenHours: lumpLabour ? null : (hourLabour?.quantity ?? null),
   };
+}
+
+function linesWhenEveryPriceIsConjunction(
+  transcript: string,
+  catalog?: VoiceCatalogHint[] | null,
+): { items: AILineItem[]; spokenHours: number | null } | null {
+  const sentences = sentencesOf(transcript);
+  const clauses = sentences.flat();
+  if (!clauses.some((clause) => clause.conjunctionPrice)) return null;
+  const mixed = clauses.some(
+    (clause) =>
+      !clause.conjunctionPrice &&
+      (clause.nums.length > 0 || clause.price != null || clause.hours != null),
+  );
+  if (mixed) return null;
+  const parsed = sentences.flatMap((sentence) => linesFromClauses(sentence));
+  if (parsed.length === 0 || parsed.some((line) => line.spokenUnitPriceCents == null)) return null;
+  return resultFromLines(parsed, catalog);
+}
+
+/**
+ * Spoken clauses replace model lines for Hebrew, and for an English
+ * "N and P" quantity and price. Other English transcripts return null
+ * so the regex path keeps dollar amounts and lump sums.
+ */
+export function applyHebrewSpokenExtract(
+  transcript: string,
+  _modelItems: AILineItem[],
+  catalog?: VoiceCatalogHint[] | null,
+): { items: AILineItem[]; spokenHours: number | null } | null {
+  if (!hasHebrewBeyondCurrency(transcript)) return linesWhenEveryPriceIsConjunction(transcript, catalog);
+  const parsed = parseHebrewSpokenLines(transcript);
+  if (parsed.length === 0) return null;
+  return resultFromLines(parsed, catalog);
 }

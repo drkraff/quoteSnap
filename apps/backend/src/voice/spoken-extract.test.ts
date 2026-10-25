@@ -460,6 +460,58 @@ describe("Hebrew spoken lines", () => {
     assert.equal(composed.lineItems[0]?.unitPriceCents, 12000);
   });
 
+  it("reads English '3 and 120' as quantity 3 at 120, never 3.20", () => {
+    const transcripts = [
+      "3 and 120",
+      "three and 120",
+      "sockets 3 and 120",
+      "sockets three and 120",
+      "three and one hundred and twenty",
+    ];
+    for (const transcript of transcripts) {
+      const priced = priceSpokenLabour(transcript, MERGED_PHONE_GUESS, null);
+      assert.equal(priced.lineItems.length, 1, transcript);
+      const line = priced.lineItems[0];
+      assert.equal(line?.quantity, 3, transcript);
+      assert.equal(line?.unit, "each", transcript);
+      assert.equal(line?.unitPriceCents, 12000, transcript);
+      assert.equal(line?.priceSource, "spoken", transcript);
+      assert.equal(/lump sum/i.test(line?.name ?? ""), false, transcript);
+      assert.equal(
+        priced.lineItems.some((item) => item.unitPriceCents === 320),
+        false,
+        transcript,
+      );
+    }
+
+    const named = priceSpokenLabour("sockets 3 and 120", MERGED_PHONE_GUESS, null);
+    assert.equal(named.lineItems[0]?.name, "sockets");
+  });
+
+  it("keeps a real decimal instead of a quantity and a price", () => {
+    const decimalGuess: AILineItem[] = [
+      { name: "Outlet", quantity: 1, unit: "each", spokenUnitPriceCents: 320, confidence: 0.8 },
+    ];
+    for (const transcript of ["3.20", "three twenty", "three dollars and twenty cents"]) {
+      const priced = priceSpokenLabour(transcript, decimalGuess, null);
+      assert.equal(priced.lineItems.length, 1, transcript);
+      assert.equal(priced.lineItems[0]?.name, "Outlet", transcript);
+      assert.equal(priced.lineItems[0]?.quantity, 1, transcript);
+      assert.equal(priced.lineItems[0]?.unitPriceCents, 320, transcript);
+      assert.equal(priced.lineItems.some((item) => item.quantity === 3), false, transcript);
+    }
+
+    const spoken = supplementSpokenExtract(
+      "3.20 dollars",
+      [{ name: "Outlet", quantity: 1, unit: "each", confidence: 0.8 }],
+      null,
+    );
+    assert.equal(spoken.items.length, 1);
+    assert.equal(spoken.items[0]?.name, "Outlet");
+    assert.equal(spoken.items[0]?.quantity, 1);
+    assert.equal(spoken.items[0]?.spokenUnitPriceCents, 320);
+  });
+
   it("keeps a spoken Hebrew labour rate ahead of the saved hourly rate", () => {
     const hourly = priceSpokenLabour(
       "שעתיים עבודה, מאתיים שקל לשעה",
