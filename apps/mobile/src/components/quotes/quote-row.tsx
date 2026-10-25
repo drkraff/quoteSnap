@@ -124,9 +124,7 @@ export function QuoteRow({
           <Text style={styles.phone} numberOfLines={1}>
             {phone}
           </Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {subtitle}
-          </Text>
+          <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
         <Text style={styles.time}>{relativeDate}</Text>
       </Pressable>

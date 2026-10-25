@@ -94,9 +94,7 @@ export function QuoteDetail({ quote, lineItems }: QuoteDetailProps): JSX.Element
           ]}
           leading={
             <View>
-              <Text style={styles.lineItemName} numberOfLines={2}>
-                {item.name}
-              </Text>
+              <Text style={styles.lineItemName}>{item.name}</Text>
               <Text style={styles.lineItemQty}>{`x${formatQuantityLabel(item.quantity, item.unit)}`}</Text>
               {optionLabel ? (
                 <Text style={[styles.optionLabel, item.optionRole === 'alt' && styles.optionLabelAlt]}>
