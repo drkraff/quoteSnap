@@ -1,0 +1,6 @@
+{
+  "items": [
+    { "name": "Labor", "quantity": 0.5, "unit": "hour", "confidence": 0.7 }
+  ],
+  "spokenHours": 0.5
+}
