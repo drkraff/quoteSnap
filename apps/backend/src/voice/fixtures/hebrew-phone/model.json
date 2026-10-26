@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "name": "Lump Sum", "quantity": 1, "unit": "job", "spokenUnitPriceCents": 320, "confidence": 0.4 },
+    { "name": "Lump Sum", "quantity": 1, "unit": "job", "spokenUnitPriceCents": 150000, "confidence": 0.4 },
+    { "name": "Labor", "quantity": 2, "unit": "hour", "confidence": 0.5 }
+  ],
+  "spokenHours": 0.5
+}
