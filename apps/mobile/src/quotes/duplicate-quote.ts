@@ -318,16 +318,36 @@ export type DuplicateLocalQuoteFields = {
   followUpDismissed: boolean | null;
 };
 
-/** Fields for the new Watermelon row. Never call this on the source quote. */
+export type DuplicateLock = {
+  status: 'draft_local';
+  sentAt: null;
+  isArchived: false;
+  serverId: null;
+  voiceJobId: null;
+  aiFailureStage: null;
+  followedUpAt: null;
+  followUpDismissed: null;
+};
+
 export function assignDuplicateQuoteRecord(
   record: DuplicateLocalQuoteFields,
   contractorId: string,
   draft: DuplicateDraft,
 ): void {
+  const lock = {
+    status: draft.status,
+    sentAt: draft.sentAt,
+    isArchived: draft.isArchived,
+    serverId: draft.serverId,
+    voiceJobId: draft.voiceJobId,
+    aiFailureStage: draft.aiFailureStage,
+    followedUpAt: draft.followedUpAt,
+    followUpDismissed: draft.followUpDismissed,
+  } satisfies DuplicateLock;
   record.contractorId = contractorId;
-  record.status = 'draft_local';
+  record.status = lock.status;
   record.totalCents = draft.totalCents;
-  record.isArchived = false;
+  record.isArchived = lock.isArchived;
   record.customerPhone = draft.customerPhone;
   record.privateNote = draft.privateNote;
   record.clientSentence = draft.clientSentence;
@@ -335,12 +355,12 @@ export function assignDuplicateQuoteRecord(
   record.exclusions = draft.exclusions;
   record.roomsJson = draft.roomsJson;
   record.photosJson = '[]';
-  record.serverId = null;
-  record.sentAt = null;
-  record.voiceJobId = null;
-  record.aiFailureStage = null;
-  record.followedUpAt = null;
-  record.followUpDismissed = null;
+  record.serverId = lock.serverId;
+  record.sentAt = lock.sentAt;
+  record.voiceJobId = lock.voiceJobId;
+  record.aiFailureStage = lock.aiFailureStage;
+  record.followedUpAt = lock.followedUpAt;
+  record.followUpDismissed = lock.followUpDismissed;
 }
 
 export function duplicateQuoteEnqueuePlan(input: {

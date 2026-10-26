@@ -45,6 +45,7 @@
     "@types/react": "~18.3.12",
     "eslint": "^8.57.0",
     "eslint-config-expo": "~8.0.0",
+    "fast-check": "^3.23.2",
     "jest-expo": "~52.0.0",
     "typescript": "^5.3.3"
   }
