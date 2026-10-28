@@ -9,6 +9,18 @@ describe("currency and VAT", () => {
     assert.equal(formatMoneyCents(11500, "USD"), "$115.00");
   });
 
+  it("groups 1125, 1000000, zero, and a negative discount in USD and ILS", () => {
+    const cents = (major: number) => Math.round(major * 100);
+    assert.equal(formatMoneyCents(cents(1125), "USD"), "$1,125.00");
+    assert.equal(formatMoneyCents(cents(1125), "ILS"), "₪1,125.00");
+    assert.equal(formatMoneyCents(cents(1_000_000), "USD"), "$1,000,000.00");
+    assert.equal(formatMoneyCents(cents(1_000_000), "ILS"), "₪1,000,000.00");
+    assert.equal(formatMoneyCents(cents(0), "USD"), "$0.00");
+    assert.equal(formatMoneyCents(cents(0), "ILS"), "₪0.00");
+    assert.equal(formatMoneyCents(cents(-1125), "USD"), "-$1,125.00");
+    assert.equal(formatMoneyCents(cents(-1125), "ILS"), "-₪1,125.00");
+  });
+
   it("computes Israel 18% half-up and a zero rate", () => {
     assert.equal(vatCents(11500, 18), 2070);
     assert.deepEqual(quoteVatTotals(11500, 18), {
