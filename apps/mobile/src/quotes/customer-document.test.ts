@@ -133,7 +133,7 @@ describe('customerQuoteToDocument', () => {
     expect(haystack).toContain(CUSTOMER_ASSUMPTIONS_HEADING);
     expect(haystack).toContain('Walk-in Shower');
     expect(haystack).toContain('Kitchen');
-    expect(haystack).toContain('₪1800.00');
+    expect(haystack).toContain('₪1,800.00');
     expect(haystack).not.toContain(SECRET_JOB);
     expect(haystack).not.toContain(SECRET_LINE);
     expect(haystack).not.toContain(SECRET_ROOM);
@@ -144,10 +144,11 @@ describe('customerQuoteToDocument', () => {
     expect(haystack).not.toContain('price_source');
     expect(haystack).not.toContain('Keep the tub');
     expect(haystack).not.toContain('₪450.00');
+    expect(haystack).not.toContain('₪2,250.00');
     expect(haystack).not.toContain('₪2250.00');
     expect(haystack).not.toContain('secret.jpg');
     expect(haystack).not.toContain('r2Key');
-    expect(doc.totalLabel).toBe('₪2124.00');
+    expect(doc.totalLabel).toBe('₪2,124.00');
     expect(doc.sections.some((section) => section.heading === 'Kitchen')).toBe(true);
   });
 
@@ -424,8 +425,10 @@ describe('US customer page', () => {
     const doc = customerQuoteToDocument(payload);
     expect(payload.vatPercent).toBe(8.25);
     expect(doc.html).toContain('Sales tax 8.25%');
+    expect(doc.html).toContain('$1,125.00');
+    expect(doc.subtotalLabel).toBe('$1,125.00');
     expect(doc.html).toContain('$92.81');
-    expect(doc.totalLabel).toBe('$1217.81');
+    expect(doc.totalLabel).toBe('$1,217.81');
     expect(doc.text).toContain('Sales tax 8.25%  $92.81');
     expect(doc.html).not.toContain('VAT');
   });
