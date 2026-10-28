@@ -166,11 +166,17 @@ export function currencySymbol(currency: CurrencyCode): string {
   return currency === "USD" ? "$" : "₪";
 }
 
+const groupedAmount = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: true,
+});
+
 export function formatMoneyCents(
   cents: number | null | undefined,
   currency: CurrencyCode = DEFAULT_CURRENCY,
 ): string {
   const safe = cents == null || !Number.isFinite(cents) ? 0 : Math.round(cents);
   const sign = safe < 0 ? "-" : "";
-  return `${sign}${currencySymbol(currency)}${(Math.abs(safe) / 100).toFixed(2)}`;
+  return `${sign}${currencySymbol(currency)}${groupedAmount.format(Math.abs(safe) / 100)}`;
 }
