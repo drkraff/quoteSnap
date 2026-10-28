@@ -368,6 +368,32 @@ describe('defaultConfirmShareSent', () => {
     );
   });
 
+  it('uses the body a caller passes', async () => {
+    const body = [
+      'If you sent the text, we freeze these prices so they cannot change.',
+      'If you left Messages without sending, pick Not yet.',
+    ].join(' ');
+    const alert = jest.fn(
+      (
+        _title: string,
+        _message: string,
+        buttons: { text: string; onPress?: () => void }[],
+      ) => {
+        buttons.find((button) => button.text === SHARE_QUOTE_CONFIRM_SENT_YES)?.onPress?.();
+      },
+    );
+    await expect(defaultConfirmShareSent({ alert: alert as never, body })).resolves.toBe(true);
+    expect(alert).toHaveBeenCalledWith(
+      SHARE_QUOTE_CONFIRM_SENT_TITLE,
+      body,
+      expect.arrayContaining([
+        expect.objectContaining({ text: SHARE_QUOTE_CONFIRM_SENT_NO }),
+        expect.objectContaining({ text: SHARE_QUOTE_CONFIRM_SENT_YES }),
+      ]),
+      expect.objectContaining({ cancelable: true }),
+    );
+  });
+
   it('treats I sent it as confirm', async () => {
     const alert = jest.fn(
       (

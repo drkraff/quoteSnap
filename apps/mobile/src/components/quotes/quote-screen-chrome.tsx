@@ -24,6 +24,45 @@ import { StatusBadge } from './status-badge';
 /** One bottom row. Share is filled; the other actions are text buttons beside it. */
 export const QUOTE_ACTION_ROW_HEIGHT = 64;
 
+export const QUOTE_ACTION_BAR_PADDING_H = spacing.sm;
+export const QUOTE_ACTION_BAR_GAP = spacing.xs;
+
+export const QUOTE_ACTION_MIN_WIDTH = {
+  primary: 72,
+  copyApprovalLink: 105,
+  textQuote: 56,
+  duplicate: 88,
+} as const;
+
+export type QuoteActionSlot = keyof typeof QUOTE_ACTION_MIN_WIDTH;
+
+export const QUOTE_ACTION_FLEX_GROW: Record<QuoteActionSlot, number> = {
+  primary: 1.2,
+  copyApprovalLink: 1,
+  textQuote: 0.85,
+  duplicate: 0.9,
+};
+
+export type QuoteHandoff = 'idle' | 'file' | 'text';
+
+export function quoteActionRowFits(
+  windowWidth: number,
+  slots: readonly QuoteActionSlot[],
+): boolean {
+  const gaps = Math.max(slots.length - 1, 0) * QUOTE_ACTION_BAR_GAP;
+  const minima = slots.reduce((sum, slot) => sum + QUOTE_ACTION_MIN_WIDTH[slot], 0);
+  return windowWidth >= QUOTE_ACTION_BAR_PADDING_H * 2 + gaps + minima;
+}
+
+function actionSlotStyle(slot: QuoteActionSlot): ViewStyle {
+  return {
+    minWidth: QUOTE_ACTION_MIN_WIDTH[slot],
+    flexGrow: QUOTE_ACTION_FLEX_GROW[slot],
+    flexShrink: 1,
+    flexBasis: 0,
+  };
+}
+
 /** Scroll padding so the last line can sit 16dp above the action row. */
 export function quoteScrollPadding(bottomInset: number): number {
   return QUOTE_ACTION_ROW_HEIGHT + bottomInset + 16;
@@ -188,12 +227,14 @@ export function FilledAction({
   disabled,
   testID,
   accessibilityLabel,
+  slot = 'primary',
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  slot?: 'primary';
 }): ReactNode {
   return (
     <Pressable
@@ -205,10 +246,11 @@ export function FilledAction({
       accessibilityState={{ disabled: !!disabled, busy: !!disabled }}
       style={({ pressed }) => [
         styles.filled,
+        actionSlotStyle(slot),
         (disabled || pressed) && styles.pressed,
       ]}
     >
-      <Text style={styles.filledLabel} numberOfLines={1}>
+      <Text style={styles.filledLabel} numberOfLines={2}>
         {label}
       </Text>
     </Pressable>
@@ -222,6 +264,7 @@ export function TextAction({
   testID,
   accessibilityLabel,
   accessibilityHint,
+  slot,
 }: {
   label: string;
   onPress: () => void;
@@ -229,6 +272,7 @@ export function TextAction({
   testID?: string;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  slot: Exclude<QuoteActionSlot, 'primary'>;
 }): ReactNode {
   return (
     <Pressable
@@ -241,6 +285,7 @@ export function TextAction({
       accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.textAction,
+        actionSlotStyle(slot),
         disabled && styles.textActionDisabled,
         pressed && !disabled && styles.pressed,
       ]}
@@ -364,16 +409,16 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: QUOTE_ACTION_BAR_PADDING_H,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    flexWrap: 'nowrap',
+    gap: QUOTE_ACTION_BAR_GAP,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.dominant,
   },
   filled: {
-    flex: 1.2,
     height: 48,
     borderRadius: 24,
     backgroundColor: colors.accent,
@@ -387,9 +432,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   textAction: {
-    flex: 1,
     height: 48,
-    minWidth: 48,
     paddingHorizontal: spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',

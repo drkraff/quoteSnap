@@ -100,6 +100,7 @@ import {
   TextAction,
   quoteScrollPadding,
   useQuoteScreenChrome,
+  type QuoteHandoff,
 } from '../../../src/components/quotes/quote-screen-chrome';
 import { AiFailedBanner } from '../../../src/components/quotes/ai-failed-banner';
 import { ReviewBeforeSendingBanner } from '../../../src/components/quotes/review-before-sending-banner';
@@ -126,6 +127,14 @@ import {
   hasCustomerFacingLines,
 } from '../../../src/quotes/share-customer-quote';
 import { shareCustomerQuoteAndMarkSent } from '../../../src/quotes/share-and-mark-sent';
+import {
+  TEXT_QUOTE_A11Y,
+  TEXT_QUOTE_ALERT_CANNOT,
+  TEXT_QUOTE_BUSY,
+  TEXT_QUOTE_CANNOT_OPEN,
+  TEXT_QUOTE_LABEL,
+  textCustomerQuote,
+} from '../../../src/quotes/text-customer-quote';
 import {
   COPY_APPROVAL_LINK_COPIED,
   COPY_APPROVAL_LINK_LABEL,
@@ -256,10 +265,11 @@ function DraftScreen(): JSX.Element {
   const [needsReview, setNeedsReview] = useState(false);
   const [audioExists, setAudioExists] = useState(false);
   const [retryingVoice, setRetryingVoice] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  const [handoff, setHandoff] = useState<QuoteHandoff>('idle');
   const [copyingLink, setCopyingLink] = useState(false);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
 
+  const textingRef = useRef(false);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingQuoteRef = useRef(false);
   const flatListRef = useRef<FlatList>(null);
@@ -1350,8 +1360,10 @@ function DraftScreen(): JSX.Element {
     });
   }
 
-  async function handleSendPress(): Promise<void> {
-    if (sharing) return;
+  async function prepareDraftHandoff(): Promise<
+    | { ok: true; source: ReturnType<typeof currentCustomerSource>; record: Quote }
+    | { ok: false }
+  > {
     await flushDraftFields();
     const gate = sendQuoteGate({
       customerFacingLines: hasCustomerFacingLines(lineItems),
@@ -1360,12 +1372,12 @@ function DraftScreen(): JSX.Element {
     if (!gate.ok) {
       if (needsReview) setValidationError(gate.message);
       else Alert.alert(SEND_QUOTE_ALERT, gate.message);
-      return;
+      return { ok: false };
     }
     const record = quoteRef.current;
     if (!record || !draft) {
       setValidationError('Draft not loaded — please go back and try again');
-      return;
+      return { ok: false };
     }
     if (isOnline() && record.serverId && !isFrozenQuoteStatus(record.status)) {
       const outcome = await fetchAndResolveDraftFork({
@@ -1376,18 +1388,24 @@ function DraftScreen(): JSX.Element {
       if (outcome === 'conflict') {
         setNeedsReview(true);
         setValidationError(REVIEW_BEFORE_SENDING);
-        return;
+        return { ok: false };
       }
     }
-    setSharing(true);
+    return { ok: true, source: currentCustomerSource(), record };
+  }
+
+  async function handleSendPress(): Promise<void> {
+    if (handoff !== 'idle') return;
+    const ready = await prepareDraftHandoff();
+    if (!ready.ok) return;
+    setHandoff('file');
     setCopyMessage(null);
     try {
-      const source = currentCustomerSource();
       const issued = await issueApprovalLink({
-        storedUrl: record.approvalUrl,
+        storedUrl: ready.record.approvalUrl,
         online: isOnline(),
-        phone: source.customerPhone,
-        syncDraft: () => ensureServerQuote(source),
+        phone: ready.source.customerPhone,
+        syncDraft: () => ensureServerQuote(ready.source),
       });
       if (!issued.ok) {
         const failure = sendFailureAlert(issued.message);
@@ -1397,15 +1415,15 @@ function DraftScreen(): JSX.Element {
       await rememberApprovalUrl(issued.url);
       const contractor = useAuthStore.getState().contractor;
       const { share, marked } = await shareCustomerQuoteAndMarkSent(
-        source,
-        record,
+        ready.source,
+        ready.record,
         {
           displayName: contractor?.displayName,
           trade: contractor?.trade,
           phone: contractor?.phone,
           email: contractor?.email,
-          quoteId: record.id,
-          issuedAt: record.createdAt,
+          quoteId: ready.record.id,
+          issuedAt: ready.record.createdAt,
           approvalUrl: issued.url,
         },
       );
@@ -1420,12 +1438,43 @@ function DraftScreen(): JSX.Element {
     } catch {
       Alert.alert(SHARE_QUOTE_ALERT_FAILED, SHARE_QUOTE_FAILED);
     } finally {
-      setSharing(false);
+      setHandoff('idle');
+    }
+  }
+
+  async function handleTextQuotePress(): Promise<void> {
+    if (handoff !== 'idle' || textingRef.current) return;
+    textingRef.current = true;
+    try {
+      const ready = await prepareDraftHandoff();
+      if (!ready.ok) return;
+      setHandoff('text');
+      try {
+        const result = await textCustomerQuote({
+          source: ready.source,
+          quote: ready.record,
+          online: isOnline(),
+          storedUrl: ready.record.approvalUrl,
+          syncDraft: () => ensureServerQuote(ready.source),
+          rememberUrl: rememberApprovalUrl,
+        });
+        if (!result.ok) {
+          Alert.alert(result.title, result.message);
+          return;
+        }
+        if (result.marked === 'sent') setQuoteStatus('sent');
+      } catch {
+        Alert.alert(TEXT_QUOTE_ALERT_CANNOT, TEXT_QUOTE_CANNOT_OPEN);
+      } finally {
+        setHandoff('idle');
+      }
+    } finally {
+      textingRef.current = false;
     }
   }
 
   async function handleCopyApprovalLink(): Promise<void> {
-    if (copyingLink || sharing) return;
+    if (copyingLink || handoff !== 'idle') return;
     setCopyingLink(true);
     setCopyMessage(null);
     try {
@@ -1930,17 +1979,27 @@ function DraftScreen(): JSX.Element {
       <QuoteActionBar bottomInset={insets.bottom}>
         <FilledAction
           testID="draft-send"
-          label={sharing ? SEND_QUOTE_BUSY : SEND_QUOTE_LABEL}
+          slot="primary"
+          label={handoff === 'file' ? SEND_QUOTE_BUSY : SEND_QUOTE_LABEL}
           accessibilityLabel={SEND_QUOTE_A11Y}
           onPress={() => { void handleSendPress(); }}
-          disabled={sharing || !sendEnabled}
+          disabled={handoff !== 'idle' || !sendEnabled}
         />
         <TextAction
           testID="draft-copy-approval"
+          slot="copyApprovalLink"
           label={copyingLink ? 'Copying…' : COPY_APPROVAL_LINK_LABEL}
           accessibilityLabel={COPY_APPROVAL_LINK_LABEL}
           onPress={() => { void handleCopyApprovalLink(); }}
-          disabled={copyingLink || sharing}
+          disabled={copyingLink || handoff !== 'idle'}
+        />
+        <TextAction
+          testID="draft-text-quote"
+          slot="textQuote"
+          label={handoff === 'text' ? TEXT_QUOTE_BUSY : TEXT_QUOTE_LABEL}
+          accessibilityLabel={TEXT_QUOTE_A11Y}
+          onPress={() => { void handleTextQuotePress(); }}
+          disabled={handoff !== 'idle' || copyingLink || !sendEnabled}
         />
       </QuoteActionBar>
 

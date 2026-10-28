@@ -1,5 +1,7 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { TEXT_QUOTE_LABEL } from '../../quotes/text-customer-quote';
 
 jest.mock('../../db', () => ({
   database: {
@@ -27,6 +29,7 @@ import {
   FilledAction,
   QuoteActionBar,
   TextAction,
+  quoteActionRowFits,
 } from './quote-screen-chrome';
 
 const LONG_LINE_NAME =
@@ -75,6 +78,23 @@ function allowsLines(renderer: ReactTestRenderer, value: string, linesNeeded: nu
   for (const cap of caps) {
     expect(cap).toBeGreaterThanOrEqual(linesNeeded);
   }
+}
+
+function hasStyle(tree: unknown, key: string, value: string): boolean {
+  let found = false;
+  function walk(node: HostChild): void {
+    if (found || node == null || typeof node === 'string') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const style = (node.props as { style?: unknown } | undefined)?.style;
+    const flat = StyleSheet.flatten(style as never);
+    if (flat?.[key] === value) found = true;
+    walk(node.children ?? null);
+  }
+  walk(tree as HostChild);
+  return found;
 }
 
 function textForTestId(tree: unknown, testID: string): string | undefined {
@@ -193,18 +213,31 @@ describe('360dp quote layout', () => {
     act(() => {
       mounted = create(
         <QuoteActionBar bottomInset={0}>
-          <FilledAction label={SHARE_QUOTE_LABEL} onPress={jest.fn()} />
-          <TextAction label={COPY_APPROVAL_LINK_LABEL} onPress={jest.fn()} />
-          <TextAction label={DUPLICATE_QUOTE_LABEL} onPress={jest.fn()} />
+          <FilledAction slot="primary" label={SHARE_QUOTE_LABEL} onPress={jest.fn()} />
+          <TextAction slot="copyApprovalLink" label={COPY_APPROVAL_LINK_LABEL} onPress={jest.fn()} />
+          <TextAction slot="textQuote" label={TEXT_QUOTE_LABEL} onPress={jest.fn()} />
+          <TextAction slot="duplicate" label={DUPLICATE_QUOTE_LABEL} onPress={jest.fn()} />
         </QuoteActionBar>,
       );
     });
-    for (const label of [SHARE_QUOTE_LABEL, COPY_APPROVAL_LINK_LABEL, DUPLICATE_QUOTE_LABEL]) {
+    for (const label of [
+      SHARE_QUOTE_LABEL,
+      COPY_APPROVAL_LINK_LABEL,
+      TEXT_QUOTE_LABEL,
+      DUPLICATE_QUOTE_LABEL,
+    ]) {
       const button = mounted!.root.findByProps({ accessibilityLabel: label });
       expect(button.props.onPress).toEqual(expect.any(Function));
     }
     allowsLines(mounted!, COPY_APPROVAL_LINK_LABEL, 2);
-    allowsLines(mounted!, SHARE_QUOTE_LABEL, 1);
+    allowsLines(mounted!, SHARE_QUOTE_LABEL, 2);
     allowsLines(mounted!, DUPLICATE_QUOTE_LABEL, 1);
+    expect(hasStyle(mounted!.toJSON(), 'flexWrap', 'nowrap')).toBe(true);
+    const sentDetail = ['primary', 'copyApprovalLink', 'textQuote', 'duplicate'] as const;
+    expect(quoteActionRowFits(360, sentDetail)).toBe(true);
+    expect(quoteActionRowFits(349, sentDetail)).toBe(true);
+    expect(quoteActionRowFits(348, sentDetail)).toBe(false);
+    expect(quoteActionRowFits(360, ['primary', 'copyApprovalLink', 'textQuote'])).toBe(true);
+    expect(quoteActionRowFits(360, ['primary', 'textQuote', 'duplicate'])).toBe(true);
   });
 });

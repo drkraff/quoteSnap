@@ -24,6 +24,7 @@ import {
   TextAction,
   quoteScrollPadding,
   useQuoteScreenChrome,
+  type QuoteHandoff,
 } from '../../../src/components/quotes/quote-screen-chrome';
 import { isOnline } from '../../../src/sync/network-monitor';
 import { useIsOnline } from '../../../src/sync/use-is-online';
@@ -53,6 +54,14 @@ import {
   hasCustomerFacingLines,
 } from '../../../src/quotes/share-customer-quote';
 import { shareCustomerQuoteAndMarkSent } from '../../../src/quotes/share-and-mark-sent';
+import {
+  TEXT_QUOTE_A11Y,
+  TEXT_QUOTE_ALERT_CANNOT,
+  TEXT_QUOTE_BUSY,
+  TEXT_QUOTE_CANNOT_OPEN,
+  TEXT_QUOTE_LABEL,
+  textCustomerQuote,
+} from '../../../src/quotes/text-customer-quote';
 import { findQuoteRecord } from '../../../src/quotes/find-quote';
 import {
   DUPLICATE_QUOTE_A11Y,
@@ -77,12 +86,13 @@ export default function QuoteDetailScreen(): JSX.Element {
   const locale = useContractorLocale();
   const online = useIsOnline();
   const duplicateGuard = useRef(createDuplicateTapGuard()).current;
+  const textingRef = useRef(false);
 
   const [quote, setQuote] = useState<QuoteDetailSnapshot | null>(null);
   const [lineItems, setLineItems] = useState<QuoteLineItemResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [sharing, setSharing] = useState(false);
+  const [handoff, setHandoff] = useState<QuoteHandoff>('idle');
   const [duplicating, setDuplicating] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
@@ -224,12 +234,12 @@ export default function QuoteDetailScreen(): JSX.Element {
   });
 
   async function handleSharePress(): Promise<void> {
-    if (!quote || sharing) return;
+    if (!quote || handoff !== 'idle') return;
     if (!hasCustomerFacingLines(lineItems)) {
       Alert.alert(SHARE_QUOTE_ALERT_CANNOT, SHARE_QUOTE_EMPTY);
       return;
     }
-    setSharing(true);
+    setHandoff('file');
     try {
       const found = await findQuoteRecord(() =>
         database.get<Quote>('quotes').find(id),
@@ -279,7 +289,66 @@ export default function QuoteDetailScreen(): JSX.Element {
     } catch {
       Alert.alert(SHARE_QUOTE_ALERT_FAILED, SHARE_QUOTE_FAILED);
     } finally {
-      setSharing(false);
+      setHandoff('idle');
+    }
+  }
+
+  async function handleTextQuotePress(): Promise<void> {
+    if (!quote || handoff !== 'idle' || textingRef.current) return;
+    textingRef.current = true;
+    setHandoff('text');
+    try {
+      const found = await findQuoteRecord(() => database.get<Quote>('quotes').find(id));
+      const record = found.ok ? found.record : null;
+      const serverId = record?.serverId?.trim() ?? '';
+      const result = await textCustomerQuote({
+        source: {
+          customerPhone: quote.customerPhone,
+          customerName: quote.customerName,
+          totalCents: quote.totalCents,
+          clientSentence: quote.clientSentence,
+          exclusions: quote.exclusions,
+          currencyCode: locale.currencyCode,
+          vatPercent: locale.vatPercent,
+          countryCode: locale.countryCode,
+          privateNote: quote.privateNote,
+          rooms: quote.rooms,
+          photos: quote.photos,
+          lineItems,
+        },
+        quote: record,
+        online,
+        storedUrl: record?.approvalUrl ?? null,
+        syncDraft: serverId === '' ? null : async () => serverId,
+        rememberUrl: async (url) => {
+          if (!record || record.approvalUrl === url) return;
+          await database.write(async () => {
+            await record.update((row) => {
+              row.approvalUrl = url;
+            });
+          });
+        },
+      });
+      if (!result.ok) {
+        Alert.alert(result.title, result.message);
+        return;
+      }
+      if (result.marked === 'sent' && record) {
+        setQuote((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: record.status,
+                sentAt: record.sentAt?.toISOString() ?? prev.sentAt,
+              }
+            : prev,
+        );
+      }
+    } catch {
+      Alert.alert(TEXT_QUOTE_ALERT_CANNOT, TEXT_QUOTE_CANNOT_OPEN);
+    } finally {
+      textingRef.current = false;
+      setHandoff('idle');
     }
   }
 
@@ -409,24 +478,35 @@ export default function QuoteDetailScreen(): JSX.Element {
       <QuoteActionBar bottomInset={insets.bottom}>
         <FilledAction
           testID="quote-share"
+          slot="primary"
           label={SHARE_QUOTE_LABEL}
           onPress={() => { void handleSharePress(); }}
-          disabled={sharing}
+          disabled={handoff !== 'idle'}
         />
         {quote.status === 'sent' ? (
           <TextAction
+            slot="copyApprovalLink"
             label={copyingLink ? 'Copying…' : COPY_APPROVAL_LINK_LABEL}
             accessibilityLabel={COPY_APPROVAL_LINK_LABEL}
             onPress={() => { void handleCopyApprovalLink(); }}
-            disabled={copyingLink}
+            disabled={copyingLink || handoff !== 'idle'}
           />
         ) : null}
         <TextAction
+          testID="quote-text-quote"
+          slot="textQuote"
+          label={handoff === 'text' ? TEXT_QUOTE_BUSY : TEXT_QUOTE_LABEL}
+          accessibilityLabel={TEXT_QUOTE_A11Y}
+          onPress={() => { void handleTextQuotePress(); }}
+          disabled={handoff !== 'idle' || copyingLink || duplicating}
+        />
+        <TextAction
+          slot="duplicate"
           label={DUPLICATE_QUOTE_LABEL}
           accessibilityLabel={DUPLICATE_QUOTE_A11Y}
           accessibilityHint={DUPLICATE_QUOTE_HINT}
           onPress={() => { void handleDuplicatePress(); }}
-          disabled={duplicating}
+          disabled={duplicating || handoff !== 'idle'}
         />
       </QuoteActionBar>
       {headerMenu}
