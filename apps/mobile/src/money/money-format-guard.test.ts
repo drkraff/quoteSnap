@@ -3,7 +3,6 @@ import path from 'path';
 
 const MOBILE_ROOT = path.join(__dirname, '../..');
 
-/** Text fields that store a plain decimal. They are not a printed price. */
 const PLAIN_DECIMAL_INPUTS = [
   'src/components/catalog/item-form-sheet.tsx',
   'src/components/quotes/line-item-row.tsx',

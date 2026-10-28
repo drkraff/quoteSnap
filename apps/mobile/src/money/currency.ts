@@ -199,16 +199,17 @@ export function unitSystemLabel(system: UnitSystem): string {
   return system === 'imperial' ? 'Imperial (ft, sq ft)' : 'Metric (m, m²)';
 }
 
-/**
- * Integer cents → "₪115.00". Negative cents keep the sign.
- * Non-finite input formats as zero of the chosen currency — callers that
- * mean "blank price" must not call this.
- */
+const groupedAmount = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: true,
+});
+
 export function formatMoneyCents(
   cents: number | null | undefined,
   currency: CurrencyCode = DEFAULT_CURRENCY,
 ): string {
   const safe = cents == null || !Number.isFinite(cents) ? 0 : Math.round(cents);
   const sign = safe < 0 ? '-' : '';
-  return `${sign}${currencySymbol(currency)}${(Math.abs(safe) / 100).toFixed(2)}`;
+  return `${sign}${currencySymbol(currency)}${groupedAmount.format(Math.abs(safe) / 100)}`;
 }
