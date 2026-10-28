@@ -72,9 +72,34 @@ describe("US approval page", () => {
     });
     const html = renderApprovalView({ kind: "open", page }).html;
     assert.match(html, /Sales tax 8\.25%/);
+    assert.match(html, /\$1,125\.00/);
     assert.match(html, /\$92\.81/);
-    assert.match(html, /\$1,?217\.81|\$1217\.81/);
+    assert.match(html, /\$1,217\.81/);
+    assert.equal(html.includes("$1125.00"), false);
     assert.equal(html.includes("VAT"), false);
+  });
+
+  it("prints ₪1,800.00 with a shekel prefix", () => {
+    const payload = toCustomerQuotePayload({
+      customerPhone: null,
+      totalCents: 180000,
+      currencyCode: "ILS",
+      countryCode: "IL",
+      vatPercent: 0,
+      lineItems: [
+        { name: "shower", quantity: 1, unitPriceCents: 180000, unit: "job" },
+      ],
+    });
+    const page = approvalPageModel({
+      payload,
+      contractorDisplayName: "Noa",
+      contractorTrade: "plumbing",
+      token: "tok",
+    });
+    const html = renderApprovalView({ kind: "open", page }).html;
+    assert.match(html, /₪1,800\.00/);
+    assert.equal(html.includes("₪1800.00"), false);
+    assert.equal(html.includes("$"), false);
   });
 
   it("keeps VAT on a snapshot that has no country", () => {

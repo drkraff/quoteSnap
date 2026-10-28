@@ -35,6 +35,20 @@ describe('currency', () => {
     expect(formatMoneyCents(0, 'ILS')).toBe('₪0.00');
   });
 
+  it('prints 1125, 1000000, zero, and a negative discount with grouping in USD and ILS', () => {
+    const cents = (major: number) => Math.round(major * 100);
+    expect(formatMoneyCents(cents(1125), 'USD')).toBe('$1,125.00');
+    expect(formatMoneyCents(cents(1125), 'ILS')).toBe('₪1,125.00');
+    expect(formatMoneyCents(cents(1_000_000), 'USD')).toBe('$1,000,000.00');
+    expect(formatMoneyCents(cents(1_000_000), 'ILS')).toBe('₪1,000,000.00');
+    expect(formatMoneyCents(cents(0), 'USD')).toBe('$0.00');
+    expect(formatMoneyCents(cents(0), 'ILS')).toBe('₪0.00');
+    expect(formatMoneyCents(cents(-1125), 'USD')).toBe('-$1,125.00');
+    expect(formatMoneyCents(cents(-1125), 'ILS')).toBe('-₪1,125.00');
+    expect(formatMoneyCents(cents(-1_000_000), 'USD')).toBe('-$1,000,000.00');
+    expect(formatMoneyCents(cents(-1_000_000), 'ILS')).toBe('-₪1,000,000.00');
+  });
+
   it('maps United States first, then Israel, without converting cents', () => {
     expect(ONBOARDING_COUNTRIES[0]).toBe('US');
     expect(COUNTRY_PRESETS.US).toEqual({
