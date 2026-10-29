@@ -50,3 +50,8 @@ artifacts/
 
 # Claude Code per-user settings
 .claude/settings.local.json
+
+voice-score.md
+voice-score.json
+voice-score.md.tmp
+voice-score.json.tmp
