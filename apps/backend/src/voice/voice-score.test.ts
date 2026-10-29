@@ -80,8 +80,9 @@ function kinds(alignments: readonly LineAlignment[]): string[] {
 }
 
 function editsOf(alignment: LineAlignment | undefined): readonly string[] {
-  assert.equal(alignment?.kind, "edited");
-  if (alignment?.kind !== "edited") return [];
+  if (alignment?.kind !== "edited") {
+    assert.fail(alignment === undefined ? "missing alignment" : alignment.kind);
+  }
   return alignment.edits;
 }
 
@@ -579,10 +580,7 @@ describe("scoreVoiceDirectory", () => {
       assert.equal(scored?.counts.quantityCorrect, 0);
       assert.equal(scored?.counts.priceCorrect, 1);
       assert.equal(scored?.counts.matchedLines, 1);
-      assert.equal(scored?.alignments[0]?.kind, "edited");
-      if (scored?.alignments[0]?.kind === "edited") {
-        assert.deepEqual(scored.alignments[0].edits, ["quantity"]);
-      }
+      assert.deepEqual(editsOf(scored?.alignments[0]), ["quantity"]);
     });
   });
 
@@ -617,10 +615,7 @@ describe("scoreVoiceDirectory", () => {
       const run = await scoreVoiceDirectory(dir, { env: OPENAI_ENV, fetchImpl });
       const ungrouped = run.summary.cases.find((item) => item.id === "ungrouped");
       const folded = run.summary.cases.find((item) => item.id === "folded");
-      assert.equal(ungrouped?.alignments[0]?.kind, "edited");
-      if (ungrouped?.alignments[0]?.kind === "edited") {
-        assert.deepEqual(ungrouped.alignments[0].edits, ["room"]);
-      }
+      assert.deepEqual(editsOf(ungrouped?.alignments[0]), ["room"]);
       assert.equal(folded?.alignments[0]?.kind, "clean");
     });
   });

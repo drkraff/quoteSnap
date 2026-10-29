@@ -212,17 +212,12 @@ export function scoreSpokenLines(
       continue;
     }
     const match = observed[best.index];
-    if (match === undefined) {
-      alignments.push({ kind: "missing", expected: line });
-      continue;
-    }
     used.add(best.index);
     alignments.push(classifyPair(line, match));
   }
   for (let index = 0; index < observed.length; index += 1) {
     if (used.has(index)) continue;
     const line = observed[index];
-    if (line === undefined) continue;
     alignments.push({ kind: "extra", observed: line });
   }
   return alignments;
@@ -468,9 +463,6 @@ async function loadCase(
 ): Promise<{ ok: true; case: LoadedCase } | { ok: false; message: string }> {
   const input = bucket.inputs[0];
   const jsonPath = bucket.json[0];
-  if (input === undefined || jsonPath === undefined) {
-    return { ok: false, message: `${id} is missing audio or a transcript` };
-  }
   let raw: unknown;
   try {
     raw = JSON.parse(stripBom(await readFile(jsonPath, "utf8"))) as unknown;
@@ -573,7 +565,6 @@ function parseKeywords(value: unknown): readonly [string, ...string[]] | null {
     keywords.push(keyword);
   }
   const [first, ...rest] = keywords;
-  if (first === undefined) return null;
   return [first, ...rest];
 }
 
