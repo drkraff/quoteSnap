@@ -182,8 +182,12 @@ function directiveLines(raw: string): string[] {
   return lines;
 }
 
+function isTripleSlashReference(raw: string): boolean {
+  return raw.split("\n").some((line) => /^[ \t]*\/\/\/\s*<reference\b/.test(line));
+}
+
 function isDirective(raw: string): boolean {
-  if (raw.includes("/// <reference")) return true;
+  if (isTripleSlashReference(raw)) return true;
   const lines = directiveLines(raw);
   if (lines.length === 0) return false;
   return lines.every((line) => DIRECTIVE_PREFIXES.some((prefix) => line.startsWith(prefix)));
@@ -209,7 +213,7 @@ function urlQualifies(url: URL): boolean {
 
 function isCitation(raw: string): boolean {
   for (const match of raw.matchAll(/https?:\/\/\S+/g)) {
-    const token = match[0].replace(/[.,;:]+$/, "");
+    const token = match[0].replace(/[.,;:)\]>]+$/, "");
     let url: URL;
     try {
       url = new URL(token);

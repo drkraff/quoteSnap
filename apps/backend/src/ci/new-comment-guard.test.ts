@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findNewCommentViolations, type ChangedSource } from "./new-comment-guard.js";
+
+const require = createRequire(import.meta.url);
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SAMPLE = "apps/backend/src/example.ts";
@@ -78,6 +83,8 @@ describe("new comment guard", () => {
       "// coverage ignore next",
       "// node:coverage ignore next",
       '/// <reference path="./types.d.ts" />',
+      '///<reference path="./types.d.ts" />',
+      "// (https://github.com/acme/lib/issues/15).",
       "// SPDX-License-Identifier: MIT",
       "// Copyright 2024 Acme",
       "// All rights reserved",
@@ -164,6 +171,53 @@ describe("new comment guard", () => {
     assert.notEqual(first, second);
     assert.deepEqual(first, second);
     assert.deepEqual(first, [{ path: SAMPLE, line: 1, text: "// TODO: tidy" }]);
+  });
+
+  it("reports only comments added since the merge base", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "comment-guard-"));
+    const note = path.join(dir, "apps/backend/src/note.ts");
+    const tsx = require.resolve("tsx");
+    const guard = path.join(repoRoot, "apps/backend/src/ci/new-comment-guard.ts");
+    const run = (args: readonly string[]) => {
+      const result = spawnSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Comment Guard",
+          GIT_AUTHOR_EMAIL: "guard@example.com",
+          GIT_COMMITTER_NAME: "Comment Guard",
+          GIT_COMMITTER_EMAIL: "guard@example.com",
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    const check = () =>
+      spawnSync(process.execPath, ["--import", tsx, guard], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+    try {
+      run(["init", "-b", "master"]);
+      mkdirSync(path.dirname(note), { recursive: true });
+      writeFileSync(note, "export const n = 1;\n// already here\n");
+      run(["add", "."]);
+      run(["-c", "commit.gpgsign=false", "commit", "-m", "base"]);
+      writeFileSync(note, "export const n = 2;\n// already here\n");
+      const kept = check();
+      assert.equal(kept.status, 0, kept.stderr);
+      assert.equal(kept.stderr, "");
+      writeFileSync(note, "export const n = 2;\n// already here\n// TODO: tidy\n");
+      const added = check();
+      assert.equal(added.status, 1);
+      assert.match(added.stderr, /apps\/backend\/src\/note\.ts:3:\/\/ TODO: tidy/);
+      writeFileSync(note, "export const n = 2;\n// already here\n// https://github.com/acme/lib/issues/15\n");
+      const cited = check();
+      assert.equal(cited.status, 0, cited.stderr);
+      assert.equal(cited.stderr, "");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("accepts this branch", () => {
