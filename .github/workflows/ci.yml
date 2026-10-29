@@ -39,6 +39,9 @@ jobs:
       - name: Check migrations are append-only and sequential
         run: node scripts/check-migrations.mjs
 
+      - name: Check new TypeScript comments
+        run: node scripts/check-new-comments.mjs
+
       - name: Typecheck backend
         run: npm run typecheck --workspace=apps/backend
 
