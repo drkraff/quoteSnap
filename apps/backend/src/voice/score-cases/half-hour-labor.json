@@ -1,0 +1,11 @@
+{
+  "language": "en",
+  "lines": [
+    {
+      "keywords": ["labor"],
+      "quantity": 0.5,
+      "unitPrice": null,
+      "unit": "hour"
+    }
+  ]
+}

@@ -29,3 +29,19 @@ EXPO_PUBLIC_API_URL=https://your-api.example npm run eas:android:preview
 ```
 
 Use the public https address of the test server. Share the finished APK, or the Expo install link, with testers. CI does not log into Expo and does not start a build.
+
+## Score voice cases
+
+Record a clip of the job on your phone. Save the audio as `.m4a`, `.mp3`, `.wav`, or `.webm`. Give the audio file and a JSON file the same stem, and put both in one folder. `panel.m4a` belongs with `panel.json`.
+
+The JSON file has `language` and `lines`. `language` is `en` or `he`. Each line has `keywords`, `quantity`, `unitPrice`, and `unit`. Set `unitPrice` to null when you did not say a price. Add `room` when that line must be in a room. Use `null` when the line must stay ungrouped. Leave `room` out when the room does not matter.
+
+A `.txt` file with the same stem is a transcript. That case skips speech-to-text.
+
+Run this from the repo root.
+
+```bash
+npm run voice:score --workspace=apps/backend -- src/voice/score-cases
+```
+
+The command reads `VOICE_PROVIDER` and the API keys from `apps/backend/.env`. It writes `voice-score.md` and `voice-score.json` in the case folder. Stdout is the percent on one line. The transcript stays in the report files.

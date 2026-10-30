@@ -1,0 +1,23 @@
+{
+  "language": "he",
+  "lines": [
+    {
+      "keywords": ["שקעים"],
+      "quantity": 3,
+      "unitPrice": 120,
+      "unit": "each"
+    },
+    {
+      "keywords": ["לוח", "חשמל"],
+      "quantity": 1,
+      "unitPrice": 1500,
+      "unit": "job"
+    },
+    {
+      "keywords": ["labor"],
+      "quantity": 2,
+      "unitPrice": 200,
+      "unit": "hour"
+    }
+  ]
+}
