@@ -21,7 +21,7 @@ Do **not** flip `newArchEnabled` (must stay `false` in `apps/mobile/app.config.t
 | API URL | LAN `http://<your-ip>:3000` | `https://<your-railway-host>` |
 | Sharing | That one plugged-in phone | Expo install link / downloaded `.apk` |
 
-`apps/mobile/eas.json` defines one profile: **`preview`**, `distribution: internal`, Android **`apk`**. It is not a Play Store AAB and not an `expo-dev-client` build.
+`apps/mobile/eas.json` defines a **`preview`** profile (`distribution: internal`, Android **`apk`**) and a **`production`** profile for iOS. The iOS profile is documented in [IOS-TESTFLIGHT.md](IOS-TESTFLIGHT.md). Preview is still the Android APK. It is not a Play Store AAB and not an `expo-dev-client` build.
 
 ---
 
@@ -113,9 +113,9 @@ Wipe local data the same as a fresh install: Android Settings → Apps → Vela 
 ## What this does not do
 
 - **`eas login` / `eas init` / `eas submit`** — you run those locally. CI does not.
-- **iOS** — not configured. Android APK only.
+- **iOS TestFlight** is in [IOS-TESTFLIGHT.md](IOS-TESTFLIGHT.md). The preview profile is still Android-only.
 - **`developmentClient`** — that would still need Metro. The preview profile is a standalone APK.
-- **Play Store / `eas submit`** — no production profile and no store credentials in git.
+- **Play Store.** The production profile is for iOS TestFlight. There is still no Play Store setup and no store credentials in git.
 - **`railway.toml`** — still absent. API boot is documented in [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md).
 
 ---

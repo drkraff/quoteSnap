@@ -17,7 +17,7 @@ The test build does not send text messages and does not take payment.
 
 ## Building that APK
 
-`apps/mobile/eas.json` has a `preview` profile. It builds an installable Android APK (`distribution: internal`, `android.buildType: apk`). It is not a Play Store bundle. It does not enable EAS Submit, Play billing, Twilio, or any other paid service.
+`apps/mobile/eas.json` has a `preview` profile. It builds an installable Android APK (`distribution: internal`, `android.buildType: apk`). It is not a Play Store bundle. The preview profile does not submit to a store, and it does not enable Play billing, Twilio, or any other paid service. iPhone TestFlight steps are in [docs/IOS-TESTFLIGHT.md](docs/IOS-TESTFLIGHT.md).
 
 Do not commit API keys, keystores, `credentials.json`, or `.env` files. The API address is a public URL set at build time, not a secret stored in git.
 

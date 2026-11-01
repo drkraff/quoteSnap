@@ -99,7 +99,7 @@ Recent **merged** work to reflect if you mention status:
 - **PR #6** — draft Phase 5 UAT runbook.
 - **PR #4** — older GSD ROADMAP/STATE/PROJECT rewrite; superseded by this `CONTEXT.md` approach.
 
-Do **not** add Twilio, FCM, or FAIL-06/08 unless a task explicitly asks. The Phase 6 backend (snapshot, hashed link, HTML approval page, dry-run send) is in the tree; do not claim a live SMS was delivered. Railway migrate-on-boot is in `npm start`. Android EAS preview config is in-tree ([docs/EAS-ANDROID.md](docs/EAS-ANDROID.md)); do not claim a live Expo/Railway demo or run `eas login` / `eas submit` in CI.
+Do **not** add Twilio, FCM, or FAIL-06/08 unless a task explicitly asks. The Phase 6 backend (snapshot, hashed link, HTML approval page, dry-run send) is in the tree; do not claim a live SMS was delivered. Railway migrate-on-boot is in `npm start`. Android EAS preview config is in-tree ([docs/EAS-ANDROID.md](docs/EAS-ANDROID.md)), and the iOS production profile is also in-tree ([docs/IOS-TESTFLIGHT.md](docs/IOS-TESTFLIGHT.md)); do not claim a live Expo/Railway demo or run `eas login` / `eas submit` in CI.
 
 ---
 
@@ -116,7 +116,7 @@ apps/mobile/src/sync/             enqueue + processQueue (retry/backoff, single-
 .github/workflows/ci.yml
 ```
 
-There is no root `README.md`. Native `android/` and `ios/` are gitignored (Expo prebuild locally / EAS). `apps/mobile/eas.json` is the Android internal/preview APK profile ([docs/EAS-ANDROID.md](docs/EAS-ANDROID.md)).
+There is no root `README.md`. Native `android/` and `ios/` are gitignored (Expo prebuild locally / EAS). `apps/mobile/eas.json` is the Android internal/preview APK profile ([docs/EAS-ANDROID.md](docs/EAS-ANDROID.md)) and the iOS production profile ([docs/IOS-TESTFLIGHT.md](docs/IOS-TESTFLIGHT.md)).
 
 ### Backend routes (`apps/backend/src`)
 
