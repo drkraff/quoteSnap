@@ -117,7 +117,7 @@ Repro. `writes the server status onto the local quote when detail loads` in `app
 
 ## The phone stays sent after the customer decides
 
-Severity is high. A phone test that stays in the session fails. Three days later `quoteNeedsFollowUp` is still true, because it keys off local status `sent` (`apps/mobile/src/quotes/follow-up.ts` 67-75).
+Severity is high. A phone test that stays in the session fails. Three days later the Quotes list still includes it (`apps/mobile/app/(app)/quotes.tsx` 139). `quoteNeedsFollowUp` keys off local status `sent` (`apps/mobile/src/quotes/follow-up.ts` 67-75). No notification is scheduled. The scheduler is a no-op (`apps/mobile/src/quotes/follow-up-notification.ts` 128-136).
 
 Shortest path, 3 steps. This state breaks `PhoneNotLeftOnSent` only.
 
@@ -172,6 +172,8 @@ Resume reopens `draft_local` or `ai_failed` and does not write status (`apps/mob
 ## Left out of the model
 
 `draft_local`, `draft_queued`, and `ai_failed` are one draft. `failed_send` and `ai_processing` are absent. Follow-up snooze is not its own state. PDF share, Text quote, and WhatsApp are one confirm-share step. WhatsApp is the OS share sheet. A share that never minted a token does not expire, because expiry requires a token. That matches `approval-expiry.ts` 19-28.
+
+A sent quote's approval page shows the snapshot and skips the stale check (`apps/backend/src/quotes/approval-page.ts` 633-634). An offline price edit after the link, followed by the share PUT, can store the newer lines on the quote row (`apps/backend/src/quotes/quote-write.ts` 933-956) while the page still shows the snapshot. That is the sent-page rule. It is not a second break of `CustomerSawTheTotal`. A draft GET already in flight can write the server draft back over a local sent mark and drop the queued update (`apps/mobile/src/sync/draft-conflict-sync.ts` 97-100). That race is not a shortest path, and a normal phone pass does not hit it.
 
 ## Hidden steps
 
