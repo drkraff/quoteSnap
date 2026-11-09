@@ -10,7 +10,7 @@ if (process.env['EAS_BUILD'] === 'true') {
   const trimmed = apiUrlFromEnv?.trim();
   if (!trimmed || !trimmed.startsWith('https://')) {
     throw new Error(
-      'EAS builds require EXPO_PUBLIC_API_URL to be an https:// origin (Railway). See docs/EAS-ANDROID.md.'
+      'EAS builds require EXPO_PUBLIC_API_URL to be an https:// origin (Railway). See docs/EAS-ANDROID.md and docs/IOS-TESTFLIGHT.md.'
     );
   }
 }
@@ -41,9 +41,17 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'com.quotesnap.app',
+    buildNumber: '1',
     infoPlist: {
       // Scheme name only. canOpenURL still passes `sms:` with the colon.
       LSApplicationQueriesSchemes: ['sms'],
+      NSMicrophoneUsageDescription:
+        'Vela needs microphone access to record voice quotes.',
+      NSCameraUsageDescription:
+        'Vela needs camera access to attach job photos to a quote.',
+      NSPhotoLibraryUsageDescription:
+        'Vela needs photo library access to attach job photos to a quote.',
+      ITSAppUsesNonExemptEncryption: false,
     },
   },
   android: {
