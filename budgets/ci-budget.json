@@ -1,0 +1,14 @@
+{
+  "mobileAndroidJsBytes": {
+    "baseline": 4310484,
+    "tolerance": 0.05
+  },
+  "lockfilePackages": {
+    "baseline": 1576,
+    "tolerance": 0
+  },
+  "backendColdStartMs": {
+    "ceilingMs": 5000,
+    "samples": 5
+  }
+}
