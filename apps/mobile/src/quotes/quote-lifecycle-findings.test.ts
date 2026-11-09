@@ -8,7 +8,7 @@ const detailScreen = fs.readFileSync(
 );
 
 describe('quote session after a customer decision', () => {
-  it.skip('does not hand a stored link back when the quote can no longer be sent', async () => {
+  it('does not hand a stored link back when the quote can no longer be sent', async () => {
     const result = await issueApprovalLink({
       storedUrl: 'https://quotes.example/q/token',
       online: true,

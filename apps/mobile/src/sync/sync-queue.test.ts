@@ -2326,7 +2326,7 @@ describe('processQueue', () => {
     ]);
   });
 
-  it.skip('adopts an approved server quote instead of putting the share mark', async () => {
+  it('adopts an approved server quote instead of putting the share mark', async () => {
     const quote = makeQuote({
       id: 'q1',
       status: 'sent',
@@ -2374,6 +2374,63 @@ describe('processQueue', () => {
 
     expect(mockedUpdateQuoteOnServer).not.toHaveBeenCalled();
     expect(quote.status).toBe('approved');
+    expect(queueItems[0]?.status).toBe('destroyed');
+  });
+
+  it('adopts the decided server quote when the share mark gets a 409', async () => {
+    const quote = makeQuote({
+      id: 'q1',
+      status: 'sent',
+      serverId: 'srv-q1',
+      totalCents: 10000,
+      sentAt: new Date('2026-10-01T00:00:00.000Z'),
+    });
+    quotes = [quote];
+    drafts = [makeDraft({
+      id: 'd1',
+      quoteId: 'q1',
+      lineItemsJson: JSON.stringify([{ name: 'Faucet', quantity: 1, unitPriceCents: 10000 }]),
+    })];
+    const approved = {
+      quote: {
+        id: 'srv-q1',
+        status: 'approved',
+        customerPhone: null,
+        totalCents: 10000,
+        createdAt: '2026-10-01T00:00:00.000Z',
+        updatedAt: '2026-10-02T00:00:00.000Z',
+        sentAt: '2026-10-01T00:00:00.000Z',
+        voiceJobId: null,
+      },
+      lineItems: [{ id: 'li-1', name: 'Faucet', quantity: 1, unitPriceCents: 10000 }],
+    };
+    mockedFetchQuote
+      .mockResolvedValueOnce({
+        quote: { ...approved.quote, status: 'draft_local', updatedAt: '2026-10-01T00:00:00.000Z' },
+        lineItems: approved.lineItems,
+      })
+      .mockResolvedValueOnce(approved);
+    mockedUpdateQuoteOnServer.mockRejectedValue({
+      status: 409,
+      error: QUOTE_MONEY_FROZEN_ERROR,
+    });
+    const item = makeQueueItem({
+      entityType: 'quote',
+      entityId: 'q1',
+      action: 'update',
+      payloadJson: JSON.stringify({
+        status: 'sent',
+        totalCents: 10000,
+        lineItems: [{ name: 'Faucet', quantity: 1, unitPriceCents: 10000 }],
+      }),
+    });
+    queueItems = [item];
+
+    await processQueue();
+
+    expect(mockedUpdateQuoteOnServer).toHaveBeenCalledTimes(1);
+    expect(quote.status).toBe('approved');
+    expect(item.status).toBe('destroyed');
   });
 
   it('still PUTs draft line replacements on draft_local', async () => {
@@ -2609,7 +2666,7 @@ describe('processQueue', () => {
 
     await processQueue();
 
-    expect(mockedFetchQuote).not.toHaveBeenCalled();
+    expect(mockedFetchQuote).toHaveBeenCalledTimes(1);
     expect(mockedUpdateQuoteOnServer).toHaveBeenCalledWith(
       'srv-q1',
       expect.objectContaining({
