@@ -1,4 +1,4 @@
-import { Router, type Request, type RequestHandler, type Response } from "express";
+import express, { Router, type Request, type RequestHandler, type Response } from "express";
 import { approvalHttpResult, renderNotFoundPage } from "../quotes/approval-page.js";
 import type { SnapshotQueryFn } from "../quotes/quote-snapshot.js";
 import {
@@ -28,6 +28,7 @@ export function createApprovalRouter(deps: {
   const inTransaction = deps.withTransaction
     ?? (<T>(fn: (query: SnapshotQueryFn) => Promise<T>) => fn(deps.queryFn));
   router.use(approvalSecurityHeaders);
+  router.use(express.urlencoded({ extended: false, limit: "100kb" }));
   router.use(deps.limiter ?? approvalLimiter);
 
   router.get("/:token", async (req: Request, res: Response) => {
@@ -63,11 +64,14 @@ export function createApprovalRouter(deps: {
       res.status(403).type("html").send(renderNotFoundPage());
       return;
     }
+    const body = req.body as { seen?: unknown } | undefined;
+    const seen = typeof body?.seen === "string" ? body.seen : undefined;
     try {
       const result = await inTransaction((txQuery) =>
         approvalHttpResult({
           token,
           action,
+          seen,
           queryFn: txQuery,
           now: now(),
         }),
