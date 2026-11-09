@@ -1,6 +1,6 @@
 # Quote lifecycle statechart
 
-TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent, open-page, and quote-screen fixes. Those three findings' repros run in CI.
+The chart below is the #154 drawing of master, from before the four switches. Pink states in that drawing are the findings. `bash scripts/check-quote-lifecycle.sh` sets the switches from the code and runs TLC 1.7.4 on `docs/quote-lifecycle/QuoteLifecycle.tla`. #156, #158, and #159 turn the four switches on in the code. `--spec` also turns them on and checks the fixed spec. The sentences and the chart to confirm are in `.cursor/skills/verify-quote-lifecycle/SKILL.md`. `PhoneNotLeftOnDraft` and `PhoneNotLeftOnSent` stay in the module and stay out of the config. The phone-stays-sent, open-page, and quote-screen findings are fixed in the product, and those repros run in CI.
 
 ## Chart
 
@@ -187,15 +187,10 @@ The view drops Rest, Duplicate, and Login when the phone already matches the ser
 
 ## Rerun
 
-Exit code 1 is the check result. Use an empty `--out` directory. TLC is 1.7.4. The jar sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
-
 ```bash
-TLA2TOOLS=/tmp/tla2tools.jar JAVA=/usr/bin/java \
-  /home/ubuntu/.cursor/plugins/cache/cursor-public/9717366/1ba91fc25c0977741dd0e267849e6234b037ed0a/skills/statechart/scripts/statechart \
-  docs/quote-lifecycle/QuoteLifecycle.tla \
-  --cfg docs/quote-lifecycle/QuoteLifecycle.cfg \
-  --view docs/quote-lifecycle/view.mjs \
-  --out /tmp/quote-lifecycle-rerun
+bash scripts/check-quote-lifecycle.sh
 ```
+
+Exit 0 means the invariants in `docs/quote-lifecycle/QuoteLifecycle.cfg` hold for the switches the code turns on. On master, before #156, #158, and #159, the command exits non-zero. `--spec` forces the fixed switches. TLC is 1.7.4. The jar sha256 is `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`. Read the result with `/statechart`.
 
 The phone-stays-sent, open-page, and quote-screen repros are not skipped.
