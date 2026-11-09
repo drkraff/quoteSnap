@@ -40,3 +40,9 @@ export function shouldHoldLocalSentQuote(args: {
 }): boolean {
   return args.outstandingSentMark && !isFrozenQuoteStatus(args.serverStatus);
 }
+
+const DECIDED_SERVER_STATUSES = new Set(['approved', 'declined', 'expired']);
+
+export function shouldCopyDecidedServerStatus(serverStatus: string): boolean {
+  return DECIDED_SERVER_STATUSES.has(serverStatus);
+}
