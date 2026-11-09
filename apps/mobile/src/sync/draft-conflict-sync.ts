@@ -101,3 +101,35 @@ export async function fetchAndResolveDraftFork(args: {
   });
   return 'conflict';
 }
+
+export async function adoptDecidedServerQuote(
+  quote: Quote,
+  draft: Draft | undefined,
+): Promise<boolean> {
+  const serverId = quote.serverId;
+  if (!serverId) return false;
+  try {
+    const remote = await fetchQuote(serverId);
+    if (!isFrozenQuoteStatus(remote.quote.status)) return false;
+    if (draft) {
+      const lineItemsJson = await serverLineItemsJsonForContractor(
+        quote.contractorId,
+        remote.lineItems,
+      );
+      await database.write(async () => {
+        await applyServerQuoteInWrite(quote, draft, remote.quote, lineItemsJson);
+      });
+    } else {
+      await database.write(async () => {
+        await quote.update((record) => {
+          record.status = remote.quote.status;
+          assignServerRevision(record, serverId, remote.quote.updatedAt);
+        });
+      });
+    }
+    rememberServerRevision(serverId, remote.quote.updatedAt);
+    return true;
+  } catch {
+    return false;
+  }
+}

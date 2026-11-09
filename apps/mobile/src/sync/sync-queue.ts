@@ -13,6 +13,7 @@ import {
 import { uploadAudio } from '../api/voice';
 import type { Trade } from '../api/onboarding';
 import { CatalogItem } from '../db/models/catalog-item';
+import { isConflictError } from '../api/client';
 import { archiveQuote, createQuoteOnServer, unarchiveQuote, updateQuoteOnServer, uploadQuotePhoto } from '../api/quotes';
 import { upsertRateCardEntry, deleteRateCardEntry } from '../api/rate-card';
 import { Quote } from '../db/models/quote';
@@ -34,7 +35,7 @@ import {
   queueFailureMessage,
 } from './dead-letter';
 import { lineItemsFromQueuePayload } from './draft-conflict';
-import { fetchAndResolveDraftFork } from './draft-conflict-sync';
+import { adoptDecidedServerQuote, fetchAndResolveDraftFork } from './draft-conflict-sync';
 import { parseRoomsJson } from '../quotes/rooms';
 import {
   lineItemsForQuotePut,
@@ -439,6 +440,9 @@ async function pushToServer(item: SyncQueueItem): Promise<void> {
       }
       const localQuote = localItems[0];
       const payloadLines = lineItemsFromQueuePayload(payload);
+      if (localQuote && isShareSentSnapshotPayload(payload)) {
+        if (await adoptDecidedQuote(localQuote)) return;
+      }
       if (
         payloadMutatesQuoteMoney(payload)
         && payloadLines
@@ -701,6 +705,23 @@ async function destroyQueueItem(item: SyncQueueItem): Promise<void> {
   });
 }
 
+async function adoptDecidedQuote(localQuote: Quote): Promise<boolean> {
+  const drafts = await database.get<Draft>('drafts').query(Q.where('quote_id', localQuote.id)).fetch();
+  return adoptDecidedServerQuote(localQuote, drafts[0]);
+}
+
+async function adoptServerQuoteAfterConflict(
+  item: SyncQueueItem,
+  error: unknown,
+): Promise<boolean> {
+  if (item.entityType !== 'quote' || item.action !== 'update') return false;
+  if (!isConflictError(error)) return false;
+  const localItems = await database.get<Quote>('quotes').query(Q.where('id', item.entityId)).fetch();
+  const localQuote = localItems[0];
+  if (!localQuote) return false;
+  return adoptDecidedQuote(localQuote);
+}
+
 async function parkDeadLetter(item: SyncQueueItem, lastError: string): Promise<void> {
   await database.write(async () => {
     await item.update((record) => {
@@ -840,6 +861,10 @@ async function pushQueueItem(item: SyncQueueItem, all: SyncQueueItem[]): Promise
       return 'deferred';
     }
     if (failure === 'permanent' || isFrozenQuoteWriteError(current)) {
+      if (await adoptServerQuoteAfterConflict(item, current)) {
+        await destroyQueueItem(item);
+        return 'done';
+      }
       const message = isFrozenQuoteWriteError(current)
         ? QUOTE_MONEY_FROZEN_ERROR
         : queueFailureMessage(current);
