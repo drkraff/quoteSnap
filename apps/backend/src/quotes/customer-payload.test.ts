@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   customerLinePayloadKeys,
   customerPayloadHasPrivateNoteKey,
+  approvalSeenMoney,
   customerQuoteMoneyChanged,
   customerQuotePayloadKeys,
   toCustomerQuotePayload,
@@ -300,29 +301,24 @@ describe("customerQuoteMoneyChanged", () => {
   });
 
   it("is true when a line name, price, quantity, unit, room, or the total changes", () => {
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 18000,
-      lineItems: issued.lineItems,
-    }), true);
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 25000,
-      lineItems: [{ ...issued.lineItems[0]!, name: "Edited faucet" }],
-    }), true);
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 25000,
-      lineItems: [{ ...issued.lineItems[0]!, unitPriceCents: null }],
-    }), true);
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 25000,
-      lineItems: [{ ...issued.lineItems[0]!, quantity: 2 }],
-    }), true);
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 25000,
-      lineItems: [{ ...issued.lineItems[0]!, unit: null }],
-    }), true);
-    assert.equal(customerQuoteMoneyChanged(issued, {
-      totalCents: 25000,
-      lineItems: [{ ...issued.lineItems[0]!, roomName: null }],
-    }), true);
+    const cases = [
+      { totalCents: 18000, lineItems: issued.lineItems },
+      { totalCents: 25000, lineItems: [{ ...issued.lineItems[0]!, name: "Edited faucet" }] },
+      { totalCents: 25000, lineItems: [{ ...issued.lineItems[0]!, unitPriceCents: null }] },
+      { totalCents: 25000, lineItems: [{ ...issued.lineItems[0]!, quantity: 2 }] },
+      { totalCents: 25000, lineItems: [{ ...issued.lineItems[0]!, unit: null }] },
+      { totalCents: 25000, lineItems: [{ ...issued.lineItems[0]!, roomName: null }] },
+    ];
+    for (const next of cases) {
+      assert.equal(customerQuoteMoneyChanged(issued, next), true);
+      assert.notEqual(approvalSeenMoney(issued), approvalSeenMoney(next));
+    }
+    assert.equal(
+      approvalSeenMoney(issued),
+      approvalSeenMoney({
+        totalCents: issued.totalCents,
+        lineItems: issued.lineItems.map((item) => ({ ...item })),
+      }),
+    );
   });
 });

@@ -146,6 +146,21 @@ export function customerQuoteMoneyChanged(
   return false;
 }
 
+export function approvalSeenMoney(
+  payload: Pick<CustomerQuotePayload, "totalCents" | "lineItems">,
+): string {
+  return JSON.stringify({
+    totalCents: payload.totalCents,
+    lineItems: payload.lineItems.map((line) => ({
+      name: line.name,
+      quantity: line.quantity,
+      unitPriceCents: line.unitPriceCents,
+      unit: line.unit ?? null,
+      roomName: line.roomName ?? null,
+    })),
+  });
+}
+
 const PRIVATE_NOTE_KEY_RE = /private[_]?note|internal[_]?note/i;
 
 /** True if a serialized customer payload still contains private-note keys. */

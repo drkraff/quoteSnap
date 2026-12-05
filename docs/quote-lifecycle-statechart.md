@@ -1,6 +1,6 @@
 # Quote lifecycle statechart
 
-TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent fix. The phone-stays-sent repros run in CI. The other two findings' repros stay skipped.
+TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent and open-page fixes. The phone-stays-sent and open-page repros run in CI. The remaining finding's repro stays skipped.
 
 ## Chart
 
@@ -143,7 +143,9 @@ Repros, both running.
 
 ## The open page approves a total it did not show
 
-Severity is medium. A phone plus a browser tab left open fails. Sign-in does not undo the decision.
+Fixed. Approve and decline forms post the total and lines the page showed. If that no longer matches the snapshot, the decision is refused with "This quote was updated, ask your contractor for the latest version" and the quote stays unchanged. A page opened after the resend can still approve the new total. The repro in this section runs in CI. The paragraphs below are the failure TLC found.
+
+Severity was medium. A phone plus a browser tab left open failed. Sign-in does not undo the decision.
 
 Shortest path, 4 steps. This state breaks `CustomerSawTheTotal`. Some TLC states under the same label also still have the phone on draft or on sent. Login does not clear the page, so the label stays broken after sign-in. That matches the product. Sign-in does not reverse an approval.
 
@@ -155,7 +157,7 @@ Shortest path, 4 steps. This state breaks `CustomerSawTheTotal`. Some TLC states
 
 `UPDATE_DRAFT_SNAPSHOT_SQL` replaces the payload while the quote is still `draft_local`, `draft_queued`, or `ai_failed` (`apps/backend/src/quotes/send-quote.ts` 82-88 and 261-291). Migration `032_draft_snapshot_refresh.sql` lines 31-33 allow that refresh and no later one. The same token comes back. The form posts only the token (`apps/backend/src/quotes/approval-page.ts` 525-530). `decideApproval` re-reads the current snapshot (`apps/backend/src/quotes/approval-page.ts` 673-691). After the refresh, live lines match, so `draftSnapshotIsStale` is false (`apps/backend/src/quotes/approval-page.ts` 598-624) and the new total is approved. Decline does the same.
 
-Repro. `does not approve a total the open page did not show` in `apps/backend/src/quotes/quote-lifecycle-findings.test.ts` is skipped. Unskipped, the open page shows `$100.00` and the later approve returns 200. The assertion expects 409 and status still `draft_local`.
+Repro. `does not approve a total the open page did not show` in `apps/backend/src/quotes/quote-lifecycle-findings.test.ts` runs. The open page shows `$100.00`. Approving with that page's posted total after the quote becomes `$200.00` returns 409 and leaves the status `draft_local`. Approving with the total on the refreshed page returns 200.
 
 ## Rules that hold
 
@@ -194,4 +196,4 @@ TLA2TOOLS=/tmp/tla2tools.jar JAVA=/usr/bin/java \
   --out /tmp/quote-lifecycle-rerun
 ```
 
-To watch one remaining repro fail, change that single `it.skip` to `it` and run that file. Leave the other committed skips in place. The phone-stays-sent repros are not skipped.
+To watch one remaining repro fail, change that single `it.skip` to `it` and run that file. Leave the other committed skips in place. The phone-stays-sent and open-page repros are not skipped.

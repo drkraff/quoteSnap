@@ -15,7 +15,11 @@
 
 import { customerUnitLabel } from "../catalog/units.js";
 import { LINE_ITEM_COLUMNS, type QuoteLineItemRow } from "../routes/quotes-payload.js";
-import { customerQuoteMoneyChanged, type CustomerQuotePayload } from "./customer-payload.js";
+import {
+  approvalSeenMoney,
+  customerQuoteMoneyChanged,
+  type CustomerQuotePayload,
+} from "./customer-payload.js";
 import { buildQuoteSnapshotPayload, type SnapshotQueryFn } from "./quote-snapshot.js";
 import { isFrozenQuoteStatus } from "./statuses.js";
 import {
@@ -119,6 +123,7 @@ export type ApprovalPageModel = {
   taxLabel: string;
   totalLabel: string;
   token: string;
+  seen: string;
 };
 
 export type ApprovalView =
@@ -333,6 +338,7 @@ export function approvalPageModel(args: {
     taxLabel: taxLabelForCountry(args.payload.countryCode),
     totalLabel: formatMoneyCents(totals ? totals.totalCents : args.payload.totalCents, currency),
     token: args.token,
+    seen: approvalSeenMoney(args.payload),
   };
 }
 
@@ -522,11 +528,12 @@ ${actionsHtml}`,
   );
 }
 
-function actionForms(token: string): string {
-  const encoded = escapeHtml(encodeURIComponent(token));
+function actionForms(page: ApprovalPageModel): string {
+  const encoded = escapeHtml(encodeURIComponent(page.token));
+  const seen = escapeHtml(page.seen);
   return `<div class="actions">
-<form method="post" action="/q/${encoded}/approve"><button class="approve" type="submit">Approve</button></form>
-<form method="post" action="/q/${encoded}/decline"><button class="decline" type="submit">Decline</button></form>
+<form method="post" action="/q/${encoded}/approve"><input type="hidden" name="seen" value="${seen}"><button class="approve" type="submit">Approve</button></form>
+<form method="post" action="/q/${encoded}/decline"><input type="hidden" name="seen" value="${seen}"><button class="decline" type="submit">Decline</button></form>
 </div>`;
 }
 
@@ -564,7 +571,7 @@ export function renderApprovalView(view: ApprovalView): ApprovalHttpResult {
   }
   return {
     status: 200,
-    html: renderQuoteBody(view.page, "", actionForms(view.page.token)),
+    html: renderQuoteBody(view.page, "", actionForms(view.page)),
   };
 }
 
@@ -670,11 +677,18 @@ function flagAlreadyDecided(view: ApprovalView): ApprovalView {
  * are not approved. A draft decision also stamps sent_at when it is null.
  * The snapshot row is never updated.
  */
+function seenMatchesIssuedSnapshot(payload: unknown, seen: string): boolean {
+  const issued = parseSnapshotPayload(payload);
+  if (!issued) return false;
+  return seen === approvalSeenMoney(issued);
+}
+
 export async function decideApproval(
   queryFn: SnapshotQueryFn,
   token: string,
   action: ApprovalAction,
   now: Date,
+  seen?: string,
 ): Promise<ApprovalView> {
   if (!isApprovalTokenShape(token)) {
     return { kind: "not_found" };
@@ -687,6 +701,9 @@ export async function decideApproval(
   const current = await resolveApprovalView(queryFn, row, now, token);
   if (current.kind !== "open") {
     return flagAlreadyDecided(current);
+  }
+  if (seen !== undefined && !seenMatchesIssuedSnapshot(row.payload, seen)) {
+    return { kind: "updated" };
   }
   const sql = action === "approve" ? MARK_QUOTE_APPROVED_SQL : MARK_QUOTE_DECLINED_SQL;
   const updated = await queryFn(sql, [row.quote_id, now]);
@@ -719,11 +736,12 @@ export async function decideApproval(
 export async function approvalHttpResult(args: {
   token: string;
   action?: ApprovalAction;
+  seen?: string;
   queryFn: SnapshotQueryFn;
   now: Date;
 }): Promise<ApprovalHttpResult> {
   const view = args.action
-    ? await decideApproval(args.queryFn, args.token, args.action, args.now)
+    ? await decideApproval(args.queryFn, args.token, args.action, args.now, args.seen)
     : await viewApproval(args.queryFn, args.token, args.now);
   const rendered = renderApprovalView(view);
   if (
