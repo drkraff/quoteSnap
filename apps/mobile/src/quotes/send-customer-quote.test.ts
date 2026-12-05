@@ -10,7 +10,9 @@ import {
   SEND_QUOTE_OFFLINE,
   approvalSendBody,
   buildApprovalPushBody,
+  approvalConflictKeepsStoredLink,
   issueApprovalLink,
+  QUOTE_NOT_SENDABLE_ERROR,
   sendFailureAlert,
   sendQuoteGate,
   syncDraftForApproval,
@@ -220,5 +222,25 @@ describe('issueApprovalLink', () => {
       requestLink: async () => ({}),
     });
     expect(issued).toEqual({ ok: false, reason: 'failed', message: SEND_QUOTE_FAILED });
+  });
+
+  it('keeps a stored link when the default conflict is a current snapshot', async () => {
+    const issued = await issueApprovalLink({
+      storedUrl: 'https://vela.example/q/stored',
+      online: true,
+      syncDraft: async () => 'srv-1',
+      requestLink: async () => {
+        throw { status: 409, error: 'Quote snapshot already exists' };
+      },
+    });
+    expect(issued).toEqual({ ok: true, url: 'https://vela.example/q/stored' });
+    expect(approvalConflictKeepsStoredLink({
+      status: 409,
+      error: 'Quote snapshot already exists',
+    })).toBe(true);
+    expect(approvalConflictKeepsStoredLink({
+      status: 409,
+      error: QUOTE_NOT_SENDABLE_ERROR,
+    })).toBe(false);
   });
 });

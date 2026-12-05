@@ -1,6 +1,6 @@
 # Quote lifecycle statechart
 
-TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail. Four hold. Production behavior is unchanged. The repro tests are skipped so CI stays green.
+TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent fix. The phone-stays-sent repros run in CI. The other two findings' repros stay skipped.
 
 ## Chart
 
@@ -117,7 +117,9 @@ Repro. `writes the server status onto the local quote when detail loads` in `app
 
 ## The phone stays sent after the customer decides
 
-Severity is high. A phone test that stays in the session fails. Three days later the Quotes list still includes it (`apps/mobile/app/(app)/quotes.tsx` 139). `quoteNeedsFollowUp` keys off local status `sent` (`apps/mobile/src/quotes/follow-up.ts` 67-75). No notification is scheduled. The scheduler is a no-op (`apps/mobile/src/quotes/follow-up-notification.ts` 128-136).
+Fixed. A share mark reads the server quote before the PUT. When that quote is already `approved`, `declined`, `expired`, `sent`, or `failed_send`, the phone copies that status and does not PUT. A 409 from the PUT does the same read, then drops the queued mark. A stored approval link is not treated as success when the server says the quote cannot be sent. Both repros in this section run in CI. The paragraphs below are the failure TLC found.
+
+Severity was high. A phone test that stayed in the session failed. Three days later the Quotes list still included it (`apps/mobile/app/(app)/quotes.tsx` 139). `quoteNeedsFollowUp` keys off local status `sent` (`apps/mobile/src/quotes/follow-up.ts` 67-75). No notification is scheduled. The scheduler is a no-op (`apps/mobile/src/quotes/follow-up-notification.ts` 128-136).
 
 Shortest path, 3 steps. This state breaks `PhoneNotLeftOnSent` only.
 
@@ -134,10 +136,10 @@ Login does copy a frozen server status. `shouldHoldLocalSentQuote` keeps the loc
 
 A longer path is on the chart and breaks the same rule. From Sent, the approval link expires (`apps/backend/src/quotes/approval-expiry.ts` 19-28) into Link expired, phone still says sent. Sign-in then shows Expired.
 
-Repros, both skipped.
+Repros, both running.
 
-- `adopts an approved server quote instead of putting the share mark` in `apps/mobile/src/sync/sync-queue.test.ts`. Unskipped, `updateQuote` is called once with status `sent` and the local status stays `sent`.
-- `does not hand a stored link back when the quote can no longer be sent` in `apps/mobile/src/quotes/quote-lifecycle-findings.test.ts`. Unskipped, `issueApprovalLink` returns `{ ok: true, url: <the stored url> }`.
+- `adopts an approved server quote instead of putting the share mark` in `apps/mobile/src/sync/sync-queue.test.ts`. The share mark does not call `updateQuote`. The local status becomes `approved`.
+- `does not hand a stored link back when the quote can no longer be sent` in `apps/mobile/src/quotes/quote-lifecycle-findings.test.ts`. `issueApprovalLink` returns `{ ok: false, reason: 'failed' }`.
 
 ## The open page approves a total it did not show
 
@@ -192,4 +194,4 @@ TLA2TOOLS=/tmp/tla2tools.jar JAVA=/usr/bin/java \
   --out /tmp/quote-lifecycle-rerun
 ```
 
-To watch one repro fail, change that single `it.skip` to `it` and run that file. Leave the committed tests skipped.
+To watch one remaining repro fail, change that single `it.skip` to `it` and run that file. Leave the other committed skips in place. The phone-stays-sent repros are not skipped.

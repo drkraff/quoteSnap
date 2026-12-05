@@ -23,6 +23,11 @@ export const SEND_QUOTE_EMPTY = 'Add at least one item before sending';
 export const SEND_QUOTE_OFFLINE = 'Connect to the internet to send this quote.';
 export const SEND_QUOTE_FAILED = 'Could not create the approval link. Try again.';
 export const SEND_QUOTE_ALERT = 'Cannot send';
+export const QUOTE_NOT_SENDABLE_ERROR = 'Quote cannot be sent in its current status';
+
+export function approvalConflictKeepsStoredLink(error: unknown): boolean {
+  return isConflictError(error) && error.error !== QUOTE_NOT_SENDABLE_ERROR;
+}
 
 export type ApprovalPushBody = {
   totalCents: number;
@@ -135,7 +140,7 @@ export async function issueApprovalLink(input: {
     if (!url) return { ok: false, reason: 'failed', message: SEND_QUOTE_FAILED };
     return { ok: true, url };
   } catch (error) {
-    const already = input.isAlreadyIssued ?? isConflictError;
+    const already = input.isAlreadyIssued ?? approvalConflictKeepsStoredLink;
     if (already(error) && stored) return { ok: true, url: stored };
     if (already(error)) {
       return { ok: false, reason: 'already_issued', message: COPY_APPROVAL_LINK_ALREADY };
