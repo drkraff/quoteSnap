@@ -57,6 +57,12 @@ jobs:
       - name: Test mobile
         run: npm run test --workspace=apps/mobile
 
+      - name: Test budget gate
+        run: node --test scripts/check-budgets.test.mjs
+
+      - name: Check bundle and dependency budgets
+        run: node scripts/check-budgets.mjs mobile lockfile
+
   # Real Postgres 16 (same major as Railway). Does not replace the `ci` job.
   postgres:
     runs-on: ubuntu-latest
@@ -119,3 +125,9 @@ jobs:
 
       - name: Integration tests
         run: npm run test:integration --workspace=apps/backend
+
+      - name: Build backend
+        run: npm run build --workspace=apps/backend
+
+      - name: Check backend cold start budget
+        run: node scripts/check-budgets.mjs boot
