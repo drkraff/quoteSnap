@@ -4,6 +4,13 @@ const decided = (status) =>
   status === "approved" || status === "declined" || status === "expired";
 
 export const state = (v) => {
+  if (v.reshareAfterDecision) return "Share marked sent after the customer decided";
+  if (decided(v.markServer) && v.server === v.markServer && v.phone !== v.server) {
+    return "Sent mark finished and left the phone on sent";
+  }
+  if (decided(v.server) && v.screen === v.server && v.phone !== v.server) {
+    return "Quote screen is open on the old status";
+  }
   if ((v.server === "approved" || v.server === "declined") && v.page === "stale") {
     return "Customer answered a total they were not shown";
   }
@@ -35,11 +42,19 @@ export const group = (v) => {
   const label = state(v);
   if (
     label === "Customer answered a total they were not shown"
-    || label === "Link expired, phone still says sent"
-    || label === "Customer decided, phone still says sent"
-    || label === "Customer decided, phone still shows a draft"
+    || label === "Sent mark finished and left the phone on sent"
+    || label === "Share marked sent after the customer decided"
+    || label === "Quote screen is open on the old status"
   ) {
     return "Broken";
+  }
+  if (
+    label === "Link expired, phone still says sent"
+    || label === "Customer decided, phone still says sent"
+    || label === "Customer decided, phone still shows a draft"
+    || label === "Customer is looking at an old total"
+  ) {
+    return "Waiting";
   }
   if (label === "Approved" || label === "Declined" || label === "Expired") return "Decided";
   if (
@@ -59,7 +74,7 @@ export const colors = {
   Broken: "pink",
 };
 
-export const step = (action, from) => {
+export const step = (action, from, to) => {
   if (action === "Rest" || action === "Duplicate" || action === "Login") {
     if (action === "Login" && from.phone !== from.server && !(from.queued && from.server === "draft")) {
       if (from.server === "approved") return "you sign in again [approved on the server]";
@@ -69,6 +84,11 @@ export const step = (action, from) => {
     }
     return null;
   }
+  if (action === "OpenQuote") {
+    if (from.screen !== from.server && decided(from.server)) return "you open the quote";
+    return null;
+  }
+  if (action === "ReloadPage") return "the customer opens the link again";
   if (action === "MintLink") return "you create the approval link";
   if (action === "OpenPage") {
     if (from.phone === "sent") return null;
@@ -89,6 +109,9 @@ export const step = (action, from) => {
       : "you confirm the share";
   }
   if (action === "SharePutLands") {
+    if (from.server !== "draft" && to && decided(to.phone) && to.phone === to.server) {
+      return "the phone takes the decision and drops the mark";
+    }
     if (from.page === "open" || from.page === "stale") return null;
     return from.server === "draft"
       ? "the sent mark reaches the server"

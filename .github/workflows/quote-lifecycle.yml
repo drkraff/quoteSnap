@@ -1,0 +1,44 @@
+name: Quote lifecycle model
+
+on:
+  push:
+    branches: [master]
+    paths: &lifecycle_paths
+      - "apps/backend/src/quotes/approval-page.ts"
+      - "apps/backend/src/quotes/approval-expiry.ts"
+      - "apps/backend/src/quotes/customer-payload.ts"
+      - "apps/backend/src/quotes/send-quote.ts"
+      - "apps/backend/src/routes/approval-router.ts"
+      - "apps/backend/src/routes/quotes-router.ts"
+      - "apps/mobile/app/(app)/quote/[id].tsx"
+      - "apps/mobile/src/quotes/send-customer-quote.ts"
+      - "apps/mobile/src/sync/draft-conflict-sync.ts"
+      - "apps/mobile/src/sync/sent-mark-hold.ts"
+      - "apps/mobile/src/sync/sync-queue.ts"
+      - "docs/quote-lifecycle/**"
+      - "docs/quote-lifecycle-statechart.md"
+      - "scripts/check-quote-lifecycle.sh"
+      - ".github/workflows/quote-lifecycle.yml"
+      - ".cursor/skills/verify-quote-lifecycle/**"
+  pull_request:
+    branches: [master]
+    paths: *lifecycle_paths
+
+permissions:
+  contents: read
+
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Check the quote lifecycle model
+        run: bash scripts/check-quote-lifecycle.sh
