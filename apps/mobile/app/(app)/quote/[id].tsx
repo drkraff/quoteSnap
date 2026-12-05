@@ -75,6 +75,7 @@ import {
   runDuplication,
 } from '../../../src/quotes/duplicate-quote';
 import { fieldHeld, quoteDetailPreserve, unsyncedLinesProtected } from '../../../src/sync/local-dirty';
+import { shouldCopyDecidedServerStatus } from '../../../src/sync/sent-mark-hold';
 import { SyncQueueItem } from '../../../src/db/models/sync-queue-item';
 import { colors, spacing, typography } from '../../../src/theme/tokens';
 
@@ -181,6 +182,9 @@ export default function QuoteDetailScreen(): JSX.Element {
             const q = await database.get<Quote>('quotes').find(id);
             await database.write(async () => {
               await q.update((record) => {
+                if (shouldCopyDecidedServerStatus(remoteQuote.status)) {
+                  record.status = remoteQuote.status;
+                }
                 if (!fieldHeld(q.id, record.localDirty, 'privateNote')) {
                   record.privateNote = normalizePrivateNote(remoteQuote.privateNote);
                 }

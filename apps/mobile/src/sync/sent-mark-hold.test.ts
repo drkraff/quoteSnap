@@ -1,4 +1,9 @@
-import { isOutstandingSentMark, payloadMarksQuoteSent, shouldHoldLocalSentQuote } from './sent-mark-hold';
+import {
+  isOutstandingSentMark,
+  payloadMarksQuoteSent,
+  shouldCopyDecidedServerStatus,
+  shouldHoldLocalSentQuote,
+} from './sent-mark-hold';
 
 describe('payloadMarksQuoteSent', () => {
   it('matches a sent status and ignores other updates', () => {
@@ -62,5 +67,17 @@ describe('shouldHoldLocalSentQuote', () => {
         payloadJson: JSON.stringify({ status: 'draft_queued' }),
       }),
     ).toBe(false);
+  });
+});
+
+describe('shouldCopyDecidedServerStatus', () => {
+  it('copies a customer decision and leaves a draft or sent mark alone', () => {
+    expect(shouldCopyDecidedServerStatus('approved')).toBe(true);
+    expect(shouldCopyDecidedServerStatus('declined')).toBe(true);
+    expect(shouldCopyDecidedServerStatus('expired')).toBe(true);
+    expect(shouldCopyDecidedServerStatus('sent')).toBe(false);
+    expect(shouldCopyDecidedServerStatus('draft_local')).toBe(false);
+    expect(shouldCopyDecidedServerStatus('draft_queued')).toBe(false);
+    expect(shouldCopyDecidedServerStatus('failed_send')).toBe(false);
   });
 });

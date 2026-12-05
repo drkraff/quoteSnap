@@ -1,6 +1,6 @@
 # Quote lifecycle statechart
 
-TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent and open-page fixes. The phone-stays-sent and open-page repros run in CI. The remaining finding's repro stays skipped.
+TLC 1.7.4 checked `docs/quote-lifecycle/QuoteLifecycle.tla` against the quote code in `apps/backend` and `apps/mobile`. It reached 96 states and 372 steps. Three invariants fail in that model. Four hold. The model is the record of those failures. It has not been rechecked since the phone-stays-sent, open-page, and quote-screen fixes. Those three findings' repros run in CI.
 
 ## Chart
 
@@ -103,7 +103,9 @@ The legend names every broken rule on one line. Each pink state breaks only the 
 
 ## The phone list stays a draft after the customer decides
 
-Severity is medium. A same-session phone test that looks at the quote list fails. Force-quit and sign-in copy the server status, so a relaunch can miss it.
+Fixed. Opening the quote writes an `approved`, `declined`, or `expired` server status onto the local row. A server draft or `sent` status is left as stored, so an outstanding sent mark is not walked back to draft. The repro in this section runs in CI. The paragraphs below are the failure TLC found.
+
+Severity was medium. A same-session phone test that looks at the quote list failed. Force-quit and sign-in copy the server status, so a relaunch can miss it.
 
 Shortest path, 2 steps. This state breaks `PhoneNotLeftOnDraft` only.
 
@@ -111,9 +113,9 @@ Shortest path, 2 steps. This state breaks `PhoneNotLeftOnDraft` only.
 1. You create the approval link. The chart says Approval link is out.
 2. The customer answers. The chart says Customer decided, phone still shows a draft.
 
-`linkOnly` on `POST /quotes/:id/send` writes the snapshot and token and leaves the draft status in place (`apps/backend/src/quotes/send-quote.ts` 315-335). Approve and decline accept every status except approved, declined, and expired (`apps/backend/src/quotes/approval-page.ts` 79-85 and 91-97). Opening the quote puts the server status in memory (`apps/mobile/src/quotes/load-quote-detail.ts` 162-167). `persistRemoteQuote` then writes notes, rooms, and photos and leaves `record.status` unchanged (`apps/mobile/app/(app)/quote/[id].tsx` 179-202). The list and reminders read that local row. Follow-up stays quiet because the local status is still a draft (`apps/mobile/src/quotes/follow-up.ts` 75). A later line sync can repair it through `fetchAndResolveDraftFork`. Login hydrate copies the server status (`apps/mobile/src/sync/hydrate.ts` 398-408).
+`linkOnly` on `POST /quotes/:id/send` writes the snapshot and token and leaves the draft status in place (`apps/backend/src/quotes/send-quote.ts` 315-335). Approve and decline accept every status except approved, declined, and expired (`apps/backend/src/quotes/approval-page.ts` 79-85 and 91-97). Opening the quote puts the server status in memory (`apps/mobile/src/quotes/load-quote-detail.ts` 162-167). `persistRemoteQuote` wrote notes, rooms, and photos and left `record.status` unchanged. The list and reminders read that local row. Follow-up stayed quiet because the local status was still a draft (`apps/mobile/src/quotes/follow-up.ts` 75). A later line sync can repair it through `fetchAndResolveDraftFork`. Login hydrate copies the server status (`apps/mobile/src/sync/hydrate.ts` 398-408).
 
-Repro. `writes the server status onto the local quote when detail loads` in `apps/mobile/src/quotes/quote-lifecycle-findings.test.ts` is skipped. Unskipped, the `persistRemoteQuote` slice contains `remoteQuote.privateNote` and does not contain `record.status = remoteQuote.status`.
+Repro. `writes the server status onto the local quote when detail loads` in `apps/mobile/src/quotes/quote-lifecycle-findings.test.ts` runs in CI. The `persistRemoteQuote` slice contains `remoteQuote.privateNote`, `shouldCopyDecidedServerStatus(remoteQuote.status)`, and `record.status = remoteQuote.status`.
 
 ## The phone stays sent after the customer decides
 
@@ -196,4 +198,4 @@ TLA2TOOLS=/tmp/tla2tools.jar JAVA=/usr/bin/java \
   --out /tmp/quote-lifecycle-rerun
 ```
 
-To watch one remaining repro fail, change that single `it.skip` to `it` and run that file. Leave the other committed skips in place. The phone-stays-sent and open-page repros are not skipped.
+The phone-stays-sent, open-page, and quote-screen repros are not skipped.

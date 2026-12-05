@@ -24,11 +24,12 @@ describe('quote session after a customer decision', () => {
     });
   });
 
-  it.skip('writes the server status onto the local quote when detail loads', () => {
+  it('writes the server status onto the local quote when detail loads', () => {
     const start = detailScreen.indexOf('persistRemoteQuote:');
     expect(start).toBeGreaterThan(0);
     const body = detailScreen.slice(start, start + 1200);
     expect(body).toContain('remoteQuote.privateNote');
+    expect(body).toContain('shouldCopyDecidedServerStatus(remoteQuote.status)');
     expect(body).toContain('record.status = remoteQuote.status');
   });
 });
