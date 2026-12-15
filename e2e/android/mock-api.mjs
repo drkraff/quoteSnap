@@ -3,14 +3,18 @@
  * Voice upload never calls Whisper or GPT. Any audio, including
  * e2e/android/fixtures/sample-quote.wav, becomes one fixed line item.
  */
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.join(here, '..', '..');
+const backendRequire = createRequire(path.join(repoRoot, 'apps/backend/package.json'));
 export const FIXTURE_LINE_NAME = 'Kitchen faucet';
 const FIXTURE_PRICE_CENTS = 8500;
 const FIXTURE_QUANTITY = 3;
@@ -128,7 +132,72 @@ function quoteJson(quote) {
   };
 }
 
-function createVoiceQuote(user, clientKey) {
+function voiceSampleMode() {
+  return process.env.ANDROID_E2E_VOICE_SAMPLE === '1';
+}
+
+function uploadHasSample(raw) {
+  return raw.includes(readFileSync(path.join(here, 'fixtures', 'sample-quote.wav')));
+}
+
+function spokenDraftFor(user) {
+  const fixtureDir = path.join(repoRoot, 'apps/backend/src/voice/fixtures/labour-100');
+  const transcript = readFileSync(path.join(fixtureDir, 'transcript.txt'), 'utf8').replace(/\n$/, '');
+  const model = JSON.parse(readFileSync(path.join(fixtureDir, 'model.json'), 'utf8'));
+  const rows = [...catalog.values()]
+    .filter((item) => item.contractorId === user.id && item.isArchived !== true)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      unit: item.unit,
+      unitPriceCents: item.unitPriceCents,
+    }));
+  const cli = path.join(repoRoot, 'apps/backend/src/voice/draft-spoken-quote-main.ts');
+  const result = spawnSync(
+    process.execPath,
+    ['--import', backendRequire.resolve('tsx'), cli],
+    {
+      input: JSON.stringify({
+        transcript,
+        model,
+        currencyCode: user.currencyCode,
+        hourlyRateCents: user.hourlyRateCents,
+        catalog: rows,
+      }),
+      encoding: 'utf8',
+      cwd: path.join(repoRoot, 'apps/backend'),
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || 'spoken draft failed');
+  }
+  return JSON.parse(result.stdout);
+}
+
+function writeQuoteText(text) {
+  const file = process.env.ANDROID_E2E_QUOTE_PATH;
+  if (!file) throw new Error('ANDROID_E2E_QUOTE_PATH is unset');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+function linesFromDraft(draft) {
+  return draft.lineItems.map((line) => ({
+    id: randomUUID(),
+    catalogItemId: line.catalogItemId ?? null,
+    name: line.name,
+    quantity: line.quantity,
+    unitPriceCents: line.unitPriceCents ?? 0,
+    unit: line.unit,
+    confidence: line.confidence ?? null,
+    priceSource: line.priceSource ?? null,
+    roomId: null,
+    clientId: randomUUID(),
+    privateNote: null,
+  }));
+}
+
+function createVoiceQuote(user, clientKey, draft) {
   const existingId = clientKey ? clientKeys.get(`${user.id}:${clientKey}`) : undefined;
   if (existingId && quotes.has(existingId)) {
     return quotes.get(existingId);
@@ -140,7 +209,7 @@ function createVoiceQuote(user, clientKey) {
     clientKey: clientKey ?? null,
     status: 'draft_local',
     customerPhone: null,
-    totalCents: FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY,
+    totalCents: draft ? draft.totalCents : FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY,
     createdAt,
     updatedAt: createdAt,
     sentAt: null,
@@ -150,8 +219,8 @@ function createVoiceQuote(user, clientKey) {
     clientSentence: null,
     customerName: null,
     exclusions: null,
-    rooms: [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
-    lineItems: [fixtureLine()],
+    rooms: draft ? [] : [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
+    lineItems: draft ? linesFromDraft(draft) : [fixtureLine()],
   };
   quotes.set(quote.id, quote);
   if (clientKey) clientKeys.set(`${user.id}:${clientKey}`, quote.id);
@@ -510,7 +579,16 @@ async function handle(req, res) {
 
   if (method === 'POST' && pathname === '/voice/upload') {
     const clientKey = multipartField(raw, 'clientKey');
-    const quote = createVoiceQuote(user, clientKey);
+    let draft = null;
+    if (voiceSampleMode()) {
+      if (!uploadHasSample(raw)) {
+        send(res, 400, { error: 'Voice sample upload did not contain the sample recording' });
+        return;
+      }
+      draft = spokenDraftFor(user);
+      writeQuoteText(draft.text);
+    }
+    const quote = createVoiceQuote(user, clientKey, draft);
     const audioDir = process.env.ANDROID_E2E_AUDIO_DIR;
     if (audioDir) {
       mkdirSync(audioDir, { recursive: true });
@@ -642,6 +720,47 @@ async function runSelfTest(port) {
   const laborReplay = await laborAgain.json();
   if (laborAgain.status !== 200 || laborReplay.item?.id !== laborBody.item?.id) {
     throw new Error('catalog clientKey did not replay');
+  }
+
+  if (voiceSampleMode()) {
+    if (!process.env.ANDROID_E2E_QUOTE_PATH) {
+      throw new Error('ANDROID_E2E_QUOTE_PATH is unset');
+    }
+    const bad = new FormData();
+    bad.append('audio', new Blob([Buffer.from('not-the-sample')]), 'nope.wav');
+    bad.append('clientKey', 'not-the-sample');
+    const rejected = await fetch(`${base}/voice/upload`, { method: 'POST', headers: auth, body: bad });
+    if (rejected.status !== 400) throw new Error(`sample guard ${rejected.status}`);
+    const sampleForm = new FormData();
+    sampleForm.append('audio', new Blob([wav], { type: 'audio/wav' }), 'sample-quote.wav');
+    sampleForm.append('clientKey', 'local-quote-1');
+    const sampleUpload = await fetch(`${base}/voice/upload`, {
+      method: 'POST',
+      headers: auth,
+      body: sampleForm,
+    });
+    if (sampleUpload.status !== 202) throw new Error(`sample upload ${sampleUpload.status}`);
+    const sampleUploaded = await sampleUpload.json();
+    const sampleDraft = await fetch(`${base}/voice/draft/${sampleUploaded.quoteId}`, { headers: auth });
+    const sampleBody = await sampleDraft.json();
+    const sampleLine = sampleBody.lineItems?.[0];
+    if (
+      sampleLine?.name !== 'Labor'
+      || sampleLine.quantity !== 1
+      || sampleLine.unit !== 'job'
+      || sampleLine.unitPriceCents !== 10000
+      || sampleLine.priceSource !== 'spoken'
+      || sampleBody.totalCents !== 10000
+      || (sampleBody.rooms ?? []).length !== 0
+    ) {
+      throw new Error(`voice sample draft ${JSON.stringify(sampleBody)}`);
+    }
+    const quoteText = readFileSync(process.env.ANDROID_E2E_QUOTE_PATH, 'utf8');
+    if (quoteText !== 'Labor | 1 job | $100.00 | $100.00\nSubtotal | $100.00\n') {
+      throw new Error(`quote text ${JSON.stringify(quoteText)}`);
+    }
+    console.log('mock-api voice-sample self-test ok');
+    return;
   }
 
   const form = new FormData();
