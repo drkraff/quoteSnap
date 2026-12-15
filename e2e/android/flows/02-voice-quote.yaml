@@ -56,42 +56,75 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 45000
 # The header fills the first screen. The open editor must show the stub line
-# when the poller writes it — no relaunch. Origin captions sit under the numbers.
+# when the poller writes it — no relaunch. A blank price scrolls itself into
+# view, so return to the top, then check one origin caption per line. A line
+# is too tall to show catalog, rate card, and your rate on one phone screen.
 - scrollUntilVisible:
-    element: "rate card"
+    element:
+      id: sync-status
+    direction: UP
+    timeout: 20000
+    visibilityPercentage: 10
+    centerElement: false
+- scrollUntilVisible:
+    element: ".*Catalog outlet.*"
     direction: DOWN
     timeout: 30000
-    visibilityPercentage: 50
+    visibilityPercentage: 100
     centerElement: true
 - extendedWaitUntil:
     visible: "catalog"
     timeout: 10000
 - extendedWaitUntil:
+    visible: "heard"
+    timeout: 10000
+- takeScreenshot: 11a-catalog
+- scrollUntilVisible:
+    element: ".*Rate card socket.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
     visible: "rate card"
     timeout: 10000
+- takeScreenshot: 11b-rate-card
+- scrollUntilVisible:
+    element: ".*Hourly labor.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
 - extendedWaitUntil:
     visible: "your rate"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "heard"
+    visible: "defaulted"
     timeout: 10000
-- takeScreenshot: 11a-price-origins
+- takeScreenshot: 11c-your-rate
 - scrollUntilVisible:
-    element: "needs price"
+    element: ".*Typed disposal.*"
     direction: DOWN
     timeout: 20000
-    visibilityPercentage: 50
+    visibilityPercentage: 100
     centerElement: true
 - extendedWaitUntil:
     visible: "typed"
     timeout: 10000
+- takeScreenshot: 11d-typed
+- scrollUntilVisible:
+    element: ".*Blank valve.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
 - extendedWaitUntil:
     visible: "needs price"
     timeout: 10000
 - extendedWaitUntil:
     visible: "Needs Input"
     timeout: 10000
-- takeScreenshot: 11b-typed-and-blank
+- takeScreenshot: 11e-blank
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
     direction: DOWN
