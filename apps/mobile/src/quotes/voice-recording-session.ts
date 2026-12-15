@@ -75,6 +75,10 @@ export function shouldAutoStartVoiceRecording(input: {
 
 export const E2E_VOICE_SAMPLE_NAME = 'vela-voice-sample.wav';
 
+export function e2eVoiceSampleEnabled(flag: string | undefined): boolean {
+  return flag === '1';
+}
+
 export function persistedVoiceUri(input: {
   sampleMode: boolean;
   sampleUri: string | null;
@@ -86,12 +90,14 @@ export function persistedVoiceUri(input: {
 
 export async function selectPersistedVoiceUri(input: {
   recordingUri: string;
+  sampleFlag: string | undefined;
   readSampleUri: () => Promise<string | null>;
 }): Promise<string> {
+  if (!e2eVoiceSampleEnabled(input.sampleFlag)) return input.recordingUri;
   try {
     const sampleUri = await input.readSampleUri();
     return persistedVoiceUri({
-      sampleMode: typeof sampleUri === 'string' && sampleUri !== '',
+      sampleMode: true,
       sampleUri,
       recordingUri: input.recordingUri,
     });

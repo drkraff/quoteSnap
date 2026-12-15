@@ -310,6 +310,7 @@ export default function VoiceRecordScreen(): JSX.Element {
       }
       const source = await selectPersistedVoiceUri({
         recordingUri: uri,
+        sampleFlag: process.env.EXPO_PUBLIC_E2E_VOICE_SAMPLE,
         readSampleUri: async () => {
           const candidate = `${FileSystem.documentDirectory ?? ''}${E2E_VOICE_SAMPLE_NAME}`;
           const info = await FileSystem.getInfoAsync(candidate);

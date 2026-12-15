@@ -40,6 +40,7 @@ export EXPO_NO_TELEMETRY=1
 export CI="${CI:-1}"
 if [[ "$VOICE_SAMPLE" == 1 ]]; then
   export ANDROID_E2E_VOICE_SAMPLE=1
+  export EXPO_PUBLIC_E2E_VOICE_SAMPLE=1
 fi
 
 cleanup() {
