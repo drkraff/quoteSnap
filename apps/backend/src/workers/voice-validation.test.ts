@@ -579,6 +579,27 @@ describe('voice lines that must fit a Postgres integer', () => {
   });
 });
 
+describe('voice quantity source', () => {
+  it('stores heard for a spoken count and defaulted when the quantity was filled in', () => {
+    const { lineItems } = validateAndBuildLineItems(
+      [
+        { name: 'Sockets', quantity: 3, unit: 'each', confidence: 0.9, quantitySpoken: true },
+        { name: 'Cable', quantity: 1, unit: 'job', confidence: 0.9, quantitySpoken: false },
+        { name: 'Outlet', quantity: 1, unit: 'each', confidence: 0.9 },
+      ],
+      [],
+    );
+    assert.equal(lineItems.find((line) => line.name === 'Sockets')?.quantitySource, 'heard');
+    assert.equal(lineItems.find((line) => line.name === 'Cable')?.quantitySource, 'defaulted');
+    assert.equal(lineItems.find((line) => line.name === 'Outlet')?.quantitySource, 'heard');
+
+    const hours = validateAndBuildLineItems([], [], { spokenHours: 2 });
+    assert.equal(hours.lineItems[0]?.name, 'Labor');
+    assert.equal(hours.lineItems[0]?.quantity, 2);
+    assert.equal(hours.lineItems[0]?.quantitySource, 'heard');
+  });
+});
+
 describe('filterUuidCatalogIds', () => {
   it('keeps only UUID-shaped IDs so Postgres uuid = ANY() will not crash', () => {
     const ids = [

@@ -35,6 +35,7 @@ function line(overrides: Partial<BuiltVoiceLine> = {}): BuiltVoiceLine {
     catalogUnitPriceCents: null,
     confidence: 0.8,
     roomName: null,
+    quantitySource: "heard",
     ...overrides,
   };
 }
@@ -542,6 +543,7 @@ describe("ensureLaborLineFromSpokenHours / parseSpokenHours", () => {
     assert.equal(added[1]?.catalogItemId, null);
     assert.equal(added[1]?.spokenUnitPriceCents, null);
     assert.equal(added[1]?.spokenMaterialCostCents, null);
+    assert.equal(added[1]?.quantitySource, "heard");
     assert.equal(isLaborVoiceLine(added[1]!), true);
     assert.equal(isLaborVoiceLine(line({ unit: "hours" })), true);
     assert.equal(isLaborVoiceLine(line({ unit: "hr" })), true);

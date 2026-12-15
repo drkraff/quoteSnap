@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { logRequestFailure } from "../log/logger.js";
 import { coerceStoredQuantity } from "../quotes/integer-money.js";
+import { quantitySourceFromRow } from "../quotes/quantity-source.js";
 import { snapshotPriceSourceFromRow } from "../quotes/price-source.js";
 import { roomsFromDb } from "../quotes/rooms.js";
 import { isVoiceDraftReadable } from "../voice/ai-failure.js";
@@ -53,6 +54,7 @@ export function createVoiceDraftHandler(runQuery: QuotesRouteQuery): RequestHand
                 qli.unit,
                 qli.confidence,
                 qli.price_source AS "priceSource",
+                qli.quantity_source AS "quantitySource",
                 qli.room_id AS "roomId"
          FROM quote_line_items qli
          WHERE qli.quote_id = $1
@@ -68,6 +70,7 @@ export function createVoiceDraftHandler(runQuery: QuotesRouteQuery): RequestHand
         unit: string | null;
         confidence: number | null;
         priceSource: string | null;
+        quantitySource: string | null;
         roomId: string | null;
       };
 
@@ -79,6 +82,7 @@ export function createVoiceDraftHandler(runQuery: QuotesRouteQuery): RequestHand
         unit: row.unit,
         confidence: row.confidence ?? undefined,
         priceSource: snapshotPriceSourceFromRow(row.priceSource, row.unitPriceCents),
+        quantitySource: quantitySourceFromRow(row.quantitySource),
         roomId: row.roomId,
       }));
 

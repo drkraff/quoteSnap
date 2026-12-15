@@ -4,6 +4,10 @@ import {
   isSnapshotPriceSource,
   type SnapshotPriceSource,
 } from "../quotes/price-source.js";
+import {
+  isQuantitySource,
+  type QuantitySource,
+} from "../quotes/quantity-source.js";
 import { isUuid } from "../uuid.js";
 import { snapshotUnitPriceCents } from "../workers/voice-price-attach.js";
 import type { AiFailureStage } from "./ai-failure.js";
@@ -20,13 +24,14 @@ export type VoiceCommitLine = {
   unitPriceCents: number | null;
   confidence: number;
   priceSource?: SnapshotPriceSource | string | null;
+  quantitySource?: QuantitySource | string | null;
   roomId?: string | null;
   clientId?: string | null;
 };
 
 export const DELETE_VOICE_LINE_ITEMS_SQL = `DELETE FROM quote_line_items WHERE quote_id = $1`;
 
-export const INSERT_VOICE_LINE_ITEM_SQL = `INSERT INTO quote_line_items (quote_id, catalog_item_id, name, quantity, unit_price_cents, confidence, unit, price_source, room_id, client_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`;
+export const INSERT_VOICE_LINE_ITEM_SQL = `INSERT INTO quote_line_items (quote_id, catalog_item_id, name, quantity, unit_price_cents, confidence, unit, price_source, room_id, client_id, quantity_source) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`;
 
 /**
  * Per-draft request version. `voice_job_id` is the generation: a re-record
@@ -35,6 +40,13 @@ export const INSERT_VOICE_LINE_ITEM_SQL = `INSERT INTO quote_line_items (quote_i
  * in this list, so a late job cannot unlock a sent quote or replace a newer draft.
  */
 export const LOCK_CURRENT_VOICE_JOB_SQL = `SELECT id FROM quotes WHERE id = $1 AND voice_job_id = $2 AND status = 'ai_processing' FOR UPDATE`;
+
+function commitQuantitySource(item: VoiceCommitLine): QuantitySource {
+  if (isQuantitySource(item.quantitySource)) {
+    return item.quantitySource;
+  }
+  return "defaulted";
+}
 
 function commitPriceSource(item: VoiceCommitLine): SnapshotPriceSource {
   const cents = snapshotUnitPriceCents(item.unitPriceCents);
@@ -95,6 +107,7 @@ export async function replaceVoiceQuoteLines(
       commitPriceSource(item),
       item.roomId ?? null,
       item.clientId && isUuid(item.clientId) ? item.clientId : randomUUID(),
+      commitQuantitySource(item),
     ]);
   }
   await client.query(UPDATE_VOICE_QUOTE_RESULT_SQL, [

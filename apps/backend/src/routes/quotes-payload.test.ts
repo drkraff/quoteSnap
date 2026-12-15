@@ -197,6 +197,26 @@ describe("lineItemRowToResponse", () => {
     );
   });
 
+  it("returns each stored quantity source and null when the column is empty", () => {
+    assert.equal(lineItemRowToResponse(lineItemRow()).quantitySource, undefined);
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "heard" })).quantitySource,
+      "heard",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "typed" })).quantitySource,
+      "typed",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "defaulted" })).quantitySource,
+      "defaulted",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "spoken" })).quantitySource,
+      undefined,
+    );
+  });
+
   it("maps option_group_id and option_role for a thin base+alt pair", () => {
     const groupId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const mapped = lineItemRowToResponse(

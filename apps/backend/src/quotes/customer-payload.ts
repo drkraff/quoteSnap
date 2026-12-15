@@ -74,6 +74,7 @@ export type CustomerQuoteSource = {
     privateNote?: string | null;
     notes?: string | null;
     priceSource?: string | null;
+    quantitySource?: string | null;
     optionGroupId?: string | null;
     optionRole?: string | null;
     roomId?: string | null;

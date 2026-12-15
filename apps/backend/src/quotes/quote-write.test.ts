@@ -1330,7 +1330,7 @@ describe("applyQuotePut", () => {
     assert.equal(update!.params?.[0], 4500);
 
     const insert = calls.find((c) => c.sql === INSERT_LINE_ITEM_SQL);
-    assert.deepEqual(insert?.params, [QUOTE_ID, "Copper pipe", 3, 1500, 0.91, CATALOG_ID, "foot", null, "catalog", null, null, null, null]);
+    assert.deepEqual(insert?.params, [QUOTE_ID, "Copper pipe", 3, 1500, 0.91, CATALOG_ID, "foot", null, "catalog", null, null, null, null, null]);
   });
 
   it("issues DELETE before INSERT on the same queryFn so a mid-loop failure can roll back", async () => {
@@ -1392,7 +1392,7 @@ describe("applyQuotePut", () => {
       },
     });
     const insert = calls.find((c) => c.sql === INSERT_LINE_ITEM_SQL);
-    assert.deepEqual(insert?.params, [QUOTE_ID, "Copper pipe", 1, 1500, null, null, "foot", null, "catalog", null, null, null, null]);
+    assert.deepEqual(insert?.params, [QUOTE_ID, "Copper pipe", 1, 1500, null, null, "foot", null, "catalog", null, null, null, null, null]);
   });
 
   it("writes a quote-level privateNote without replacing line items", async () => {
@@ -1600,8 +1600,8 @@ describe("applyQuotePut", () => {
 
     const inserts = calls.filter((c) => c.sql === INSERT_LINE_ITEM_SQL);
     assert.equal(inserts.length, 2);
-    assert.deepEqual(inserts[0]?.params?.slice(9), [groupId, "base", null, null]);
-    assert.deepEqual(inserts[1]?.params?.slice(9), [groupId, "alt", null, null]);
+    assert.deepEqual(inserts[0]?.params?.slice(9), [groupId, "base", null, null, null]);
+    assert.deepEqual(inserts[1]?.params?.slice(9), [groupId, "alt", null, null, null]);
     assert.equal(inserts[0]?.params?.[3], 180000);
     assert.equal(inserts[1]?.params?.[3], 45000);
   });
@@ -1636,7 +1636,7 @@ describe("applyQuotePut", () => {
       },
     });
     const insert = calls.find((c) => c.sql === INSERT_LINE_ITEM_SQL);
-    assert.deepEqual(insert?.params?.slice(9), [groupId, "base", null, null]);
+    assert.deepEqual(insert?.params?.slice(9), [groupId, "base", null, null, null]);
   });
 
   it("persists rooms and a line roomId without changing totals", async () => {
@@ -1736,6 +1736,79 @@ describe("applyQuotePut", () => {
         { catalogItemId: null, name: "Mystery assembly", cents: 0, priceSource: "unknown" },
       ],
     );
+  });
+
+  it("stores heard, typed, and defaulted quantity sources and preserves an omitted one", async () => {
+    const existing: QuoteLineItemRow[] = [
+      {
+        id: "22222222-2222-4222-8222-222222222222",
+        quote_id: QUOTE_ID,
+        name: "Sockets",
+        quantity: 3,
+        unit_price_cents: 1200,
+        created_at: new Date("2026-09-01T12:01:00.000Z"),
+        confidence: 0.9,
+        catalog_item_id: null,
+        unit: "each",
+        private_note: null,
+        price_source: "spoken",
+        quantity_source: "heard",
+        option_group_id: null,
+        option_role: null,
+        room_id: null,
+        client_id: null,
+      },
+    ];
+    const kept = mockDb({ existingLines: existing });
+    const keptOutcome = await applyQuotePut(kept.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: {
+        lineItems: [{ name: "Sockets", quantity: 3, unitPriceCents: 1200, priceSource: "spoken" }],
+      },
+    });
+    assert.equal(keptOutcome.status, 200);
+    const keptInsert = kept.calls.find((c) => c.sql === INSERT_LINE_ITEM_SQL);
+    assert.equal(keptInsert?.params?.[13], "heard");
+
+    const edited = mockDb({ existingLines: existing });
+    const editedOutcome = await applyQuotePut(edited.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: {
+        lineItems: [{ name: "Sockets", quantity: 4, unitPriceCents: 1200, priceSource: "spoken" }],
+      },
+    });
+    assert.equal(editedOutcome.status, 200);
+    const editedInsert = edited.calls.find((c) => c.sql === INSERT_LINE_ITEM_SQL);
+    assert.equal(editedInsert?.params?.[13], "typed");
+
+    const sent = mockDb({ existingLines: [] });
+    const sentOutcome = await applyQuotePut(sent.queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: {
+        lineItems: [
+          { name: "Sockets", quantity: 3, unitPriceCents: 1200, quantitySource: "heard" },
+          { name: "Labor", quantity: 1, unitPriceCents: 7500, quantitySource: "defaulted" },
+          { name: "Haul", quantity: 2, unitPriceCents: 4000, quantitySource: "typed" },
+        ],
+      },
+    });
+    assert.equal(sentOutcome.status, 200);
+    const sources = sent.calls
+      .filter((c) => c.sql === INSERT_LINE_ITEM_SQL)
+      .map((c) => c.params?.[13]);
+    assert.deepEqual(sources, ["heard", "defaulted", "typed"]);
+
+    const rejected = await applyQuotePut(mockDb({ existingLines: [] }).queryFn, {
+      quoteId: QUOTE_ID,
+      contractorId: CONTRACTOR_ID,
+      body: {
+        lineItems: [{ name: "Sockets", quantity: 3, unitPriceCents: 1200, quantitySource: "spoken" }],
+      },
+    });
+    assert.equal(rejected.status, 400);
   });
 });
 
