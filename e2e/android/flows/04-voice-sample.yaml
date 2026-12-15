@@ -30,7 +30,7 @@ appId: com.quotesnap.app
     visible: "Tap to stop"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "00:0[2-9]|00:[1-9][0-9]"
+    visible: "00:0[2-9]|[0-9]{2}:[1-9][0-9]|[0-9][1-9]:[0-9]{2}"
     timeout: 20000
 - tapOn:
     id: voice-mic
