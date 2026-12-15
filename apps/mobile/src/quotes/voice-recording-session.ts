@@ -72,3 +72,14 @@ export function shouldAutoStartVoiceRecording(input: {
   if (input.reuseQuoteId.trim() !== '') return false;
   return parseVoiceAutoStart(input.start);
 }
+
+export const E2E_VOICE_SAMPLE_NAME = 'vela-voice-sample.wav';
+
+export function persistedVoiceUri(input: {
+  sampleMode: boolean;
+  sampleUri: string | null;
+  recordingUri: string;
+}): string {
+  if (input.sampleMode && input.sampleUri) return input.sampleUri;
+  return input.recordingUri;
+}

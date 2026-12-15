@@ -1,0 +1,146 @@
+name: Voice sample
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - apps/backend/src/voice/**
+      - apps/backend/src/workers/voice-*.ts
+      - apps/backend/src/workers/voice-price-attach.ts
+      - apps/backend/src/workers/voice-validation.ts
+      - apps/backend/src/workers/whisper-language.ts
+      - apps/mobile/app/**/voice-record.tsx
+      - apps/mobile/src/quotes/voice-recording-session.ts
+      - apps/mobile/src/quotes/voice-recording-session.test.ts
+      - e2e/android/**
+      - scripts/android-e2e
+      - .github/workflows/android-voice-sample.yml
+
+concurrency:
+  group: android-voice-sample-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  emulator:
+    name: voice sample (pixel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Build debug APK
+        run: npm run android:e2e -- --build-only --voice-sample
+
+      - name: Free disk for the emulator image
+        run: |
+          df -h
+          rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" \
+            "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmake" \
+            "$HOME/.gradle/caches" \
+            apps/mobile/android/.gradle \
+            apps/mobile/android/build \
+            apps/mobile/android/app/build/intermediates \
+            apps/mobile/android/app/build/tmp \
+            apps/mobile/android/app/build/generated \
+            apps/mobile/android/app/build/kotlin
+          test -f apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          df -h
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Boot emulator and run the voice sample
+        id: emulator
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_E2E_AVD: test
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: test
+          force-avd-creation: true
+          ram-size: 2048
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
+          script: npm run android:e2e -- --assume-emulator --skip-build --voice-sample
+
+      - name: Check whether Maestro started
+        id: maestro
+        if: steps.emulator.outcome == 'failure'
+        run: |
+          if [[ -f artifacts/android-e2e/maestro-started ]]; then
+            echo "started=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "started=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Retry emulator after a bad SDK download
+        id: retry
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_E2E_AVD: test
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: test
+          force-avd-creation: true
+          ram-size: 2048
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
+          script: npm run android:e2e -- --assume-emulator --skip-build --voice-sample
+
+      - name: Fail the job when Maestro failed
+        if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started == 'true'
+        run: exit 1
+
+      - name: Fail the job when the emulator retry failed
+        if: steps.retry.outcome == 'failure'
+        run: exit 1
+
+      - name: Upload quote text and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-sample-e2e
+          path: |
+            artifacts/android-e2e/quote.txt
+            artifacts/android-e2e/voice-sample-quote.png
+          if-no-files-found: error

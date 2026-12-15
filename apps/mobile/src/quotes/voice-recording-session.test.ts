@@ -1,7 +1,9 @@
 import {
+  E2E_VOICE_SAMPLE_NAME,
   VOICE_UPLOAD_RETRY_BODY,
   VOICE_UPLOAD_RETRY_LABEL,
   parseVoiceAutoStart,
+  persistedVoiceUri,
   shouldAutoStartVoiceRecording,
   shouldClearVoiceCheckpointOnLeave,
   shouldPersistRecordingOnBackground,
@@ -9,6 +11,16 @@ import {
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
 } from './voice-recording-session';
+
+describe('persistedVoiceUri', () => {
+  it('keeps the mic take unless the voice-sample file is present', () => {
+    const mic = 'file:///cache/recording.m4a';
+    const sample = `file:///files/${E2E_VOICE_SAMPLE_NAME}`;
+    expect(persistedVoiceUri({ sampleMode: false, sampleUri: sample, recordingUri: mic })).toBe(mic);
+    expect(persistedVoiceUri({ sampleMode: true, sampleUri: null, recordingUri: mic })).toBe(mic);
+    expect(persistedVoiceUri({ sampleMode: true, sampleUri: sample, recordingUri: mic })).toBe(sample);
+  });
+});
 
 describe('shouldPersistRecordingOnBackground', () => {
   it('saves an in-progress take when the app is backgrounded', () => {
