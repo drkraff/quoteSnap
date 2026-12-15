@@ -3,6 +3,7 @@ import {
   draftPriceSourceLabel,
   draftPriceSourceTag,
   parsePriceSource,
+  priceOriginLabel,
   typedPriceSource,
 } from './price-source';
 
@@ -65,6 +66,25 @@ describe('draftPriceSourceTag', () => {
     expect(draftPriceSourceTag(draftPriceFlag('learned', 5200))).toBeNull();
     expect(draftPriceSourceTag(draftPriceFlag(undefined, null))).toBe('needs price');
     expect(draftPriceSourceTag(draftPriceFlag('spoken', 0))).toBe('needs price');
+  });
+});
+
+describe('priceOriginLabel', () => {
+  it('names every filled price source and a blank price', () => {
+    expect(priceOriginLabel('spoken', 850)).toBe('you said');
+    expect(priceOriginLabel('computed', 7500)).toBe('your rate');
+    expect(priceOriginLabel('catalog', 17500)).toBe('catalog');
+    expect(priceOriginLabel('learned', 5200)).toBe('rate card');
+    expect(priceOriginLabel('known', 2500)).toBe('typed');
+    expect(priceOriginLabel('unknown', null)).toBe('needs price');
+    expect(priceOriginLabel('spoken', 0)).toBe('needs price');
+    expect(priceOriginLabel(undefined, null)).toBe('needs price');
+  });
+
+  it('leaves a filled price with no stored source untagged', () => {
+    expect(priceOriginLabel(undefined, 1500)).toBeNull();
+    expect(priceOriginLabel('unknown', 1500)).toBeNull();
+    expect(priceOriginLabel('guessed', 1500)).toBeNull();
   });
 });
 

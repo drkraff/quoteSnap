@@ -1,7 +1,8 @@
 /**
  * In-memory API for the Android emulator flow.
  * Voice upload never calls Whisper or GPT. Any audio, including
- * e2e/android/fixtures/sample-quote.wav, becomes one fixed line item.
+ * e2e/android/fixtures/sample-quote.wav, becomes a fixed draft.
+ * The Kitchen faucet stays last so the voice flow can tap it.
  */
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -93,20 +94,75 @@ function bearerUser(req) {
   return users.get(row.userId) ?? null;
 }
 
-function fixtureLine() {
+function originLine(fields) {
   return {
     id: randomUUID(),
     catalogItemId: null,
-    name: FIXTURE_LINE_NAME,
-    quantity: FIXTURE_QUANTITY,
-    unitPriceCents: FIXTURE_PRICE_CENTS,
+    name: fields.name,
+    quantity: fields.quantity,
+    unitPriceCents: fields.unitPriceCents,
     unit: 'each',
-    confidence: 0.92,
-    priceSource: 'spoken',
+    confidence: fields.confidence ?? 0.92,
+    priceSource: fields.priceSource,
+    quantitySource: fields.quantitySource,
     roomId: FIXTURE_ROOM_ID,
     clientId: randomUUID(),
     privateNote: null,
   };
+}
+
+function fixtureLines() {
+  return [
+    originLine({
+      name: 'Catalog outlet',
+      quantity: 2,
+      unitPriceCents: 17500,
+      priceSource: 'catalog',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: 'Rate card socket',
+      quantity: 4,
+      unitPriceCents: 5200,
+      priceSource: 'learned',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: 'Hourly labor',
+      quantity: 1,
+      unitPriceCents: 7500,
+      priceSource: 'computed',
+      quantitySource: 'defaulted',
+    }),
+    originLine({
+      name: 'Typed disposal',
+      quantity: 2,
+      unitPriceCents: 4000,
+      priceSource: 'known',
+      quantitySource: 'typed',
+    }),
+    originLine({
+      name: 'Blank valve',
+      quantity: 1,
+      unitPriceCents: null,
+      priceSource: 'unknown',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: FIXTURE_LINE_NAME,
+      quantity: FIXTURE_QUANTITY,
+      unitPriceCents: FIXTURE_PRICE_CENTS,
+      priceSource: 'spoken',
+      quantitySource: 'heard',
+    }),
+  ];
+}
+
+function fixtureTotalCents(lines) {
+  return lines.reduce((sum, line) => {
+    const cents = typeof line.unitPriceCents === 'number' ? line.unitPriceCents : 0;
+    return sum + Math.round(cents * line.quantity);
+  }, 0);
 }
 
 function quoteJson(quote) {
@@ -140,7 +196,7 @@ function createVoiceQuote(user, clientKey) {
     clientKey: clientKey ?? null,
     status: 'draft_local',
     customerPhone: null,
-    totalCents: FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY,
+    totalCents: fixtureTotalCents(fixtureLines()),
     createdAt,
     updatedAt: createdAt,
     sentAt: null,
@@ -151,7 +207,7 @@ function createVoiceQuote(user, clientKey) {
     customerName: null,
     exclusions: null,
     rooms: [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
-    lineItems: [fixtureLine()],
+    lineItems: fixtureLines(),
   };
   quotes.set(quote.id, quote);
   if (clientKey) clientKeys.set(`${user.id}:${clientKey}`, quote.id);
@@ -226,6 +282,7 @@ function applyQuoteWrite(quote, body) {
       unit: line.unit ?? null,
       confidence: line.confidence ?? null,
       priceSource: line.priceSource ?? null,
+      quantitySource: line.quantitySource ?? null,
       roomId: line.roomId ?? null,
       clientId: line.clientId ?? null,
       privateNote: line.privateNote ?? null,
@@ -560,6 +617,7 @@ async function handle(req, res) {
         unit: line.unit,
         confidence: line.confidence ?? undefined,
         priceSource: line.priceSource,
+        quantitySource: line.quantitySource ?? null,
         roomId: line.roomId,
       })),
     });
@@ -660,13 +718,26 @@ async function runSelfTest(port) {
 
   const draft = await fetch(`${base}/voice/draft/${uploaded.quoteId}`, { headers: auth });
   const draftBody = await draft.json();
-  if (draftBody.lineItems?.[0]?.name !== FIXTURE_LINE_NAME) {
+  const faucet = draftBody.lineItems?.find((line) => line.name === FIXTURE_LINE_NAME);
+  if (!faucet || draftBody.lineItems.at(-1)?.name !== FIXTURE_LINE_NAME) {
     throw new Error(`draft line missing ${JSON.stringify(draftBody)}`);
   }
-  if (draftBody.lineItems[0].quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY) {
+  const originKey = draftBody.lineItems
+    .map((line) => `${line.priceSource}:${line.quantitySource}:${line.unitPriceCents ?? 0}`)
+    .join(',');
+  if (
+    originKey !==
+    'catalog:heard:17500,learned:heard:5200,computed:defaulted:7500,known:typed:4000,unknown:heard:0,spoken:heard:8500'
+  ) {
+    throw new Error(`draft origins ${originKey}`);
+  }
+  if (faucet.quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== fixtureTotalCents(draftBody.lineItems)) {
     throw new Error(`draft should already be quantity ${FIXTURE_QUANTITY} ${JSON.stringify(draftBody)}`);
   }
-  if (draftBody.rooms?.[0]?.name !== FIXTURE_ROOM_NAME || draftBody.lineItems[0].roomId !== FIXTURE_ROOM_ID) {
+  if (
+    draftBody.rooms?.[0]?.name !== FIXTURE_ROOM_NAME ||
+    draftBody.lineItems.some((line) => line.roomId !== FIXTURE_ROOM_ID)
+  ) {
     throw new Error(`draft should already be in ${FIXTURE_ROOM_NAME} ${JSON.stringify(draftBody)}`);
   }
 
@@ -677,7 +748,7 @@ async function runSelfTest(port) {
     body: JSON.stringify({
       totalCents: FIXTURE_PRICE_CENTS * 3,
       rooms: [{ id: roomId, name: 'Kitchen' }],
-      lineItems: [{ ...draftBody.lineItems[0], quantity: 3, roomId }],
+      lineItems: [{ ...faucet, quantity: 3, roomId }],
     }),
   });
   if (updated.status !== 200) throw new Error(`put ${updated.status}`);

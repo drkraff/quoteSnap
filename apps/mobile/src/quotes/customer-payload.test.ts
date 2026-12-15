@@ -26,6 +26,7 @@ describe('toCustomerQuotePayload', () => {
           privateNote: SECRET_LINE,
           notes: 'also not customer-facing',
           priceSource: 'spoken',
+          quantitySource: 'heard',
         },
       ],
     });
@@ -63,6 +64,8 @@ describe('toCustomerQuotePayload', () => {
     expect(json).not.toContain('notes');
     expect(json).not.toContain('priceSource');
     expect(json).not.toContain('price_source');
+    expect(json).not.toContain('quantitySource');
+    expect(json).not.toContain('heard');
     expect(json).toContain('Appliances and decorative lighting not included.');
     expect(customerQuotePayloadKeys()).not.toContain('privateNote');
     expect(customerLinePayloadKeys()).not.toContain('priceSource');
@@ -371,6 +374,7 @@ describe('toContractorLineItemSync', () => {
         unitPriceCents: 7500,
         unit: 'hour',
         priceSource: 'computed',
+        quantitySource: 'heard',
       }),
     ).toEqual({
       name: 'Labor',
@@ -379,6 +383,7 @@ describe('toContractorLineItemSync', () => {
       unit: 'hour',
       privateNote: null,
       priceSource: 'computed',
+      quantitySource: 'heard',
     });
   });
 

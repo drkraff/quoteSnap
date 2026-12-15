@@ -56,7 +56,42 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 45000
 # The header fills the first screen. The open editor must show the stub line
-# when the poller writes it — no relaunch.
+# when the poller writes it — no relaunch. Origin captions sit under the numbers.
+- scrollUntilVisible:
+    element: "rate card"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 50
+    centerElement: true
+- extendedWaitUntil:
+    visible: "catalog"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "rate card"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "your rate"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "heard"
+    timeout: 10000
+- takeScreenshot: 11a-price-origins
+- scrollUntilVisible:
+    element: "needs price"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 50
+    centerElement: true
+- extendedWaitUntil:
+    visible: "typed"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "needs price"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Needs Input"
+    timeout: 10000
+- takeScreenshot: 11b-typed-and-blank
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
     direction: DOWN

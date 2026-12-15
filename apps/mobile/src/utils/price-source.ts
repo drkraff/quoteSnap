@@ -49,10 +49,29 @@ export function draftPriceSourceLabel(flag: DraftPriceFlag): string | null {
   }
 }
 
-/**
- * Short grey tag on a draft line. Catalog, learned, and typed prices stay
- * quiet (Known). Blank cents say the price is missing — never a guessed dollar.
- */
+export function priceOriginLabel(
+  priceSource: string | null | undefined,
+  unitPriceCents: number | null | undefined,
+): string | null {
+  if (unitPriceCents == null || unitPriceCents === 0) {
+    return 'needs price';
+  }
+  switch (priceSource) {
+    case 'spoken':
+      return 'you said';
+    case 'computed':
+      return 'your rate';
+    case 'catalog':
+      return 'catalog';
+    case 'learned':
+      return 'rate card';
+    case 'known':
+      return 'typed';
+    default:
+      return null;
+  }
+}
+
 export function draftPriceSourceTag(flag: DraftPriceFlag): string | null {
   switch (flag) {
     case 'spoken':

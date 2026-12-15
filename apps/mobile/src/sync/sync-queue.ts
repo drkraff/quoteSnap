@@ -500,6 +500,7 @@ async function pushToServer(item: SyncQueueItem): Promise<void> {
           unit?: string | null;
           privateNote?: string | null;
           priceSource?: string | null;
+          quantitySource?: string | null;
           optionGroupId?: string | null;
           optionRole?: string | null;
           roomId?: string | null;
