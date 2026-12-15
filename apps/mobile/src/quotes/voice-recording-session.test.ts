@@ -4,6 +4,7 @@ import {
   VOICE_UPLOAD_RETRY_LABEL,
   parseVoiceAutoStart,
   persistedVoiceUri,
+  selectPersistedVoiceUri,
   shouldAutoStartVoiceRecording,
   shouldClearVoiceCheckpointOnLeave,
   shouldPersistRecordingOnBackground,
@@ -19,6 +20,31 @@ describe('persistedVoiceUri', () => {
     expect(persistedVoiceUri({ sampleMode: false, sampleUri: sample, recordingUri: mic })).toBe(mic);
     expect(persistedVoiceUri({ sampleMode: true, sampleUri: null, recordingUri: mic })).toBe(mic);
     expect(persistedVoiceUri({ sampleMode: true, sampleUri: sample, recordingUri: mic })).toBe(sample);
+  });
+});
+
+describe('selectPersistedVoiceUri', () => {
+  const mic = 'file:///cache/recording.m4a';
+
+  it('uses the sample file when the lookup finds it', async () => {
+    const sample = `file:///files/${E2E_VOICE_SAMPLE_NAME}`;
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      readSampleUri: async () => sample,
+    })).resolves.toBe(sample);
+  });
+
+  it('keeps the mic take when the sample file is missing or the lookup throws', async () => {
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      readSampleUri: async () => null,
+    })).resolves.toBe(mic);
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      readSampleUri: async () => {
+        throw new Error('unreadable');
+      },
+    })).resolves.toBe(mic);
   });
 });
 

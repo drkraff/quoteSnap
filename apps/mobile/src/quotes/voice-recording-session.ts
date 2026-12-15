@@ -83,3 +83,19 @@ export function persistedVoiceUri(input: {
   if (input.sampleMode && input.sampleUri) return input.sampleUri;
   return input.recordingUri;
 }
+
+export async function selectPersistedVoiceUri(input: {
+  recordingUri: string;
+  readSampleUri: () => Promise<string | null>;
+}): Promise<string> {
+  try {
+    const sampleUri = await input.readSampleUri();
+    return persistedVoiceUri({
+      sampleMode: typeof sampleUri === 'string' && sampleUri !== '',
+      sampleUri,
+      recordingUri: input.recordingUri,
+    });
+  } catch {
+    return input.recordingUri;
+  }
+}

@@ -40,7 +40,6 @@ export EXPO_NO_TELEMETRY=1
 export CI="${CI:-1}"
 if [[ "$VOICE_SAMPLE" == 1 ]]; then
   export ANDROID_E2E_VOICE_SAMPLE=1
-  export EXPO_PUBLIC_E2E_VOICE_SAMPLE=1
 fi
 
 cleanup() {
@@ -443,36 +442,42 @@ install_voice_sample() {
     echo "Voice sample was not copied into the app files dir (got ${got:-missing}, expected $expect)." >&2
     exit 1
   fi
+  echo "Voice sample is in the app files dir ($got bytes)."
 }
 
 run_maestro() {
   ensure_maestro
   quiet_system_dialogs
-  if [[ "$VOICE_SAMPLE" == 1 ]]; then
-    install_voice_sample
-  fi
   local out="$ARTIFACTS/maestro"
   mkdir -p "$out"
   # Software emulation can take well over the default ~20s to install the driver.
   export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}"
   # The workflow retries a truncated emulator zip only when Maestro never started.
   touch "$ARTIFACTS/maestro-started"
-  local -a flows=(
-    "$ROOT/e2e/android/flows/01-signup.yaml"
-    "$ROOT/e2e/android/flows/02-voice-quote.yaml"
-    "$ROOT/e2e/android/flows/03-login.yaml"
-  )
+  local code=0
   if [[ "$VOICE_SAMPLE" == 1 ]]; then
-    flows=(
+    set +e
+    maestro test --test-output-dir "$out" \
       "$ROOT/e2e/android/flows/01-signup.yaml"
-      "$ROOT/e2e/android/flows/04-voice-sample.yaml"
-    )
+    code=$?
+    set -e
+    if [[ "$code" == 0 ]]; then
+      install_voice_sample
+      set +e
+      maestro test --test-output-dir "$out" \
+        "$ROOT/e2e/android/flows/04-voice-sample.yaml"
+      code=$?
+      set -e
+    fi
+  else
+    set +e
+    maestro test --test-output-dir "$out" \
+      "$ROOT/e2e/android/flows/01-signup.yaml" \
+      "$ROOT/e2e/android/flows/02-voice-quote.yaml" \
+      "$ROOT/e2e/android/flows/03-login.yaml"
+    code=$?
+    set -e
   fi
-  set +e
-  maestro test --test-output-dir "$out" \
-    "${flows[@]}"
-  local code=$?
-  set -e
   adb logcat -d -t 500 >"$ARTIFACTS/logcat.txt" || true
   find "$out" -name '*.png' -exec cp -f {} "$ARTIFACTS/" \;
   if [[ "$code" != 0 ]]; then

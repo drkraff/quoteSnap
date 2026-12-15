@@ -41,7 +41,7 @@ import {
   shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
   E2E_VOICE_SAMPLE_NAME,
-  persistedVoiceUri,
+  selectPersistedVoiceUri,
   shouldAutoStartVoiceRecording,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
@@ -308,18 +308,22 @@ export default function VoiceRecordScreen(): JSX.Element {
       if (existing.exists) {
         await FileSystem.deleteAsync(dest, { idempotent: true });
       }
-      const sampleUri = `${FileSystem.documentDirectory ?? ''}${E2E_VOICE_SAMPLE_NAME}`;
-      const sampleMode = process.env.EXPO_PUBLIC_E2E_VOICE_SAMPLE === '1';
-      const sampleInfo = sampleMode ? await FileSystem.getInfoAsync(sampleUri) : null;
-      const source = persistedVoiceUri({
-        sampleMode,
-        sampleUri: sampleInfo?.exists ? sampleUri : null,
+      const source = await selectPersistedVoiceUri({
         recordingUri: uri,
+        readSampleUri: async () => {
+          const candidate = `${FileSystem.documentDirectory ?? ''}${E2E_VOICE_SAMPLE_NAME}`;
+          const info = await FileSystem.getInfoAsync(candidate);
+          return info.exists ? candidate : null;
+        },
       });
       if (source === uri) {
         await FileSystem.moveAsync({ from: uri, to: dest });
       } else {
-        await FileSystem.copyAsync({ from: source, to: dest });
+        try {
+          await FileSystem.copyAsync({ from: source, to: dest });
+        } catch {
+          await FileSystem.moveAsync({ from: uri, to: dest });
+        }
       }
       persisted = true;
 

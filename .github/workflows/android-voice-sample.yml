@@ -143,4 +143,6 @@ jobs:
           path: |
             artifacts/android-e2e/quote.txt
             artifacts/android-e2e/voice-sample-quote.png
+            artifacts/android-e2e/logcat.txt
+            artifacts/android-e2e/*.png
           if-no-files-found: error
