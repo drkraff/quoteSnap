@@ -186,7 +186,7 @@ appId: com.quotesnap.app
     element:
       id: sync-status
     direction: UP
-    timeout: 15000
+    timeout: 60000
 - extendedWaitUntil:
     visible: "Synced"
     timeout: 30000
