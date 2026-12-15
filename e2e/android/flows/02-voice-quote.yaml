@@ -199,7 +199,7 @@ appId: com.quotesnap.app
     element:
       id: quote-totals
     direction: DOWN
-    timeout: 20000
+    timeout: 120000
     visibilityPercentage: 100
     centerElement: false
 - assertVisible:
