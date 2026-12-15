@@ -260,7 +260,7 @@ function send(res, status, body) {
 }
 
 function logLine(message) {
-  console.log(`${new Date().toISOString()} ${message}`);
+  console.error(`${new Date().toISOString()} ${message}`);
 }
 
 function catalogJson(item) {
@@ -582,6 +582,7 @@ async function handle(req, res) {
     let draft = null;
     if (voiceSampleMode()) {
       if (!uploadHasSample(raw)) {
+        logLine('POST /voice/upload rejected: body is not the sample recording');
         send(res, 400, { error: 'Voice sample upload did not contain the sample recording' });
         return;
       }
