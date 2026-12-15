@@ -56,16 +56,25 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 45000
 # The header fills the first screen. The open editor must show the stub line
-# when the poller writes it — no relaunch. A blank price scrolls itself into
-# view, so return to the top, then check one origin caption per line. A line
-# is too tall to show catalog, rate card, and your rate on one phone screen.
+# when the poller writes it — no relaunch. The blank price is first, so the
+# draft does not jump down to it. Each line is too tall for more than one
+# origin caption, so check them one line at a time.
 - scrollUntilVisible:
-    element:
-      id: sync-status
-    direction: UP
-    timeout: 20000
-    visibilityPercentage: 10
-    centerElement: false
+    element: ".*Blank valve.*"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "needs price"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Needs Input"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "heard"
+    timeout: 10000
+- takeScreenshot: 11a-blank
 - scrollUntilVisible:
     element: ".*Catalog outlet.*"
     direction: DOWN
@@ -75,10 +84,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "catalog"
     timeout: 10000
-- extendedWaitUntil:
-    visible: "heard"
-    timeout: 10000
-- takeScreenshot: 11a-catalog
+- takeScreenshot: 11b-catalog
 - scrollUntilVisible:
     element: ".*Rate card socket.*"
     direction: DOWN
@@ -88,7 +94,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "rate card"
     timeout: 10000
-- takeScreenshot: 11b-rate-card
+- takeScreenshot: 11c-rate-card
 - scrollUntilVisible:
     element: ".*Hourly labor.*"
     direction: DOWN
@@ -101,7 +107,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "defaulted"
     timeout: 10000
-- takeScreenshot: 11c-your-rate
+- takeScreenshot: 11d-your-rate
 - scrollUntilVisible:
     element: ".*Typed disposal.*"
     direction: DOWN
@@ -111,20 +117,7 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: "typed"
     timeout: 10000
-- takeScreenshot: 11d-typed
-- scrollUntilVisible:
-    element: ".*Blank valve.*"
-    direction: DOWN
-    timeout: 20000
-    visibilityPercentage: 100
-    centerElement: true
-- extendedWaitUntil:
-    visible: "needs price"
-    timeout: 10000
-- extendedWaitUntil:
-    visible: "Needs Input"
-    timeout: 10000
-- takeScreenshot: 11e-blank
+- takeScreenshot: 11e-typed
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
     direction: DOWN
@@ -164,6 +157,9 @@ appId: com.quotesnap.app
     timeout: 10000
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "you said"
     timeout: 10000
 - tapOn:
     id: draft-line-last-total

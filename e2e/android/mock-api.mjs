@@ -114,6 +114,13 @@ function originLine(fields) {
 function fixtureLines() {
   return [
     originLine({
+      name: 'Blank valve',
+      quantity: 1,
+      unitPriceCents: null,
+      priceSource: 'unknown',
+      quantitySource: 'heard',
+    }),
+    originLine({
       name: 'Catalog outlet',
       quantity: 2,
       unitPriceCents: 17500,
@@ -140,13 +147,6 @@ function fixtureLines() {
       unitPriceCents: 4000,
       priceSource: 'known',
       quantitySource: 'typed',
-    }),
-    originLine({
-      name: 'Blank valve',
-      quantity: 1,
-      unitPriceCents: null,
-      priceSource: 'unknown',
-      quantitySource: 'heard',
     }),
     originLine({
       name: FIXTURE_LINE_NAME,
@@ -727,7 +727,7 @@ async function runSelfTest(port) {
     .join(',');
   if (
     originKey !==
-    'catalog:heard:17500,learned:heard:5200,computed:defaulted:7500,known:typed:4000,unknown:heard:0,spoken:heard:8500'
+    'unknown:heard:0,catalog:heard:17500,learned:heard:5200,computed:defaulted:7500,known:typed:4000,spoken:heard:8500'
   ) {
     throw new Error(`draft origins ${originKey}`);
   }
