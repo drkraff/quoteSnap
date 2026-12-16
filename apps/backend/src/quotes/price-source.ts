@@ -39,17 +39,12 @@ export function parseOptionalPriceSource(
   return { ok: false, error: PRICE_SOURCE_ERROR };
 }
 
-/** Pre-migration rows and unmatched PUT lines: a filled snapshot is Known, blank is Unknown. */
-export function inferSnapshotPriceSource(unitPriceCents: number): SnapshotPriceSource {
-  return unitPriceCents > 0 ? "known" : "unknown";
+export function priceSourceWhenUnset(unitPriceCents: number): SnapshotPriceSource | null {
+  return unitPriceCents > 0 ? null : "unknown";
 }
 
 export function snapshotPriceSourceFromRow(
   stored: string | null | undefined,
-  unitPriceCents: number,
-): SnapshotPriceSource {
-  if (isSnapshotPriceSource(stored)) {
-    return stored;
-  }
-  return inferSnapshotPriceSource(unitPriceCents);
+): SnapshotPriceSource | null {
+  return isSnapshotPriceSource(stored) ? stored : null;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  inferSnapshotPriceSource,
   isSnapshotPriceSource,
+  priceSourceWhenUnset,
   type SnapshotPriceSource,
 } from "../quotes/price-source.js";
 import {
@@ -48,12 +48,12 @@ function commitQuantitySource(item: VoiceCommitLine): QuantitySource {
   return "defaulted";
 }
 
-function commitPriceSource(item: VoiceCommitLine): SnapshotPriceSource {
+function commitPriceSource(item: VoiceCommitLine): SnapshotPriceSource | null {
   const cents = snapshotUnitPriceCents(item.unitPriceCents);
   if (isSnapshotPriceSource(item.priceSource)) {
     return item.priceSource;
   }
-  return inferSnapshotPriceSource(cents);
+  return priceSourceWhenUnset(cents);
 }
 
 export const UPDATE_VOICE_QUOTE_RESULT_SQL = `UPDATE quotes SET status = $1, total_cents = $2, ai_failure_stage = $3, client_sentence = COALESCE($4, client_sentence), exclusions = COALESCE($5, exclusions), rooms = COALESCE($6::jsonb, rooms) WHERE id = $7 AND voice_job_id = $8 AND status = 'ai_processing'`;
