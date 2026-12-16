@@ -81,7 +81,7 @@ export function createVoiceDraftHandler(runQuery: QuotesRouteQuery): RequestHand
         unitPriceCents: row.unitPriceCents > 0 ? row.unitPriceCents : null,
         unit: row.unit,
         confidence: row.confidence ?? undefined,
-        priceSource: snapshotPriceSourceFromRow(row.priceSource, row.unitPriceCents),
+        priceSource: snapshotPriceSourceFromRow(row.priceSource),
         quantitySource: quantitySourceFromRow(row.quantitySource),
         roomId: row.roomId,
       }));

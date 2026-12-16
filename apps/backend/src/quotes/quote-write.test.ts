@@ -706,12 +706,28 @@ describe("resolveReplacementLineItems", () => {
       catalogItemId: null,
       unit: null,
       privateNote: null,
-      priceSource: "known",
+      priceSource: null,
       optionGroupId: null,
       optionRole: null,
       roomId: null,
       clientId: null,
     });
+  });
+
+  it("does not mark a legacy filled price as typed when no source was stored", () => {
+    const resolved = resolveReplacementLineItems(
+      [
+        {
+          name: "Old faucet",
+          quantity: 1,
+          unitPriceCents: 1500,
+          confidence: undefined,
+          catalogItemId: undefined,
+        },
+      ],
+      [existingLine({ name: "Old faucet", price_source: null })],
+    );
+    assert.equal(resolved[0]!.priceSource, null);
   });
 
   it("recomputes total from resolved quantity × unitPriceCents", () => {

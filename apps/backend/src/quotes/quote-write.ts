@@ -22,9 +22,9 @@ import { parseOptionalPrivateNote } from "./private-note.js";
 import { parseOptionalClientSentence } from "./client-sentence.js";
 import { parseOptionalCustomerName, parseOptionalExclusions } from "./customer-fields.js";
 import {
-  inferSnapshotPriceSource,
   isSnapshotPriceSource,
   parseOptionalPriceSource,
+  priceSourceWhenUnset,
   type SnapshotPriceSource,
 } from "./price-source.js";
 import {
@@ -107,7 +107,7 @@ export type ResolvedLineItem = {
   catalogItemId: string | null;
   unit: string | null;
   privateNote: string | null;
-  priceSource: SnapshotPriceSource;
+  priceSource: SnapshotPriceSource | null;
   quantitySource?: QuantitySource;
   optionGroupId: string | null;
   optionRole: OptionRole | null;
@@ -561,13 +561,13 @@ export function resolveReplacementLineItems(
       privateNote = match?.private_note ?? null;
     }
 
-    let priceSource: SnapshotPriceSource;
+    let priceSource: SnapshotPriceSource | null;
     if (item.priceSource !== undefined) {
       priceSource = item.priceSource;
     } else if (isSnapshotPriceSource(match?.price_source)) {
       priceSource = match.price_source;
     } else {
-      priceSource = inferSnapshotPriceSource(item.unitPriceCents);
+      priceSource = priceSourceWhenUnset(item.unitPriceCents);
     }
 
     let quantitySource: QuantitySource | null;

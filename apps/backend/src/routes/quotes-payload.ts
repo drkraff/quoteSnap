@@ -100,7 +100,7 @@ export function lineItemRowToResponse(row: QuoteLineItemRow): QuoteLineItemRespo
     confidence: row.confidence,
     catalogItemId: row.catalog_item_id,
     privateNote: normalizePrivateNote(row.private_note),
-    priceSource: snapshotPriceSourceFromRow(row.price_source, row.unit_price_cents),
+    priceSource: snapshotPriceSourceFromRow(row.price_source),
     ...(quantitySource ? { quantitySource } : {}),
     optionGroupId: row.option_group_id,
     optionRole: row.option_role,
