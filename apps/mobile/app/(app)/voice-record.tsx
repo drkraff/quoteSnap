@@ -73,6 +73,8 @@ import {
 type RecordingState = 'idle' | 'recording' | 'held' | 'stopped';
 
 const PROOF_SEGMENT_FILES = ['vela-segment-before.m4a', 'vela-segment-after.m4a'];
+const backgroundProof = process.env.EXPO_PUBLIC_E2E_BACKGROUND_PROOF === '1';
+const DURATION_TICK_MS = backgroundProof ? 2000 : 500;
 
 async function stampProofSegment(uri: string, index: number): Promise<void> {
   if (process.env.EXPO_PUBLIC_E2E_BACKGROUND_PROOF !== '1') return;
@@ -292,7 +294,7 @@ export default function VoiceRecordScreen(): JSX.Element {
           const segment = durationSecondsFromMillis(status.durationMillis ?? 0);
           setDurationSeconds(memoSeconds(heldSecondsRef.current, segment));
         }).catch(() => undefined);
-      }, 500);
+      }, DURATION_TICK_MS);
 
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
@@ -713,7 +715,7 @@ export default function VoiceRecordScreen(): JSX.Element {
             </Pressable>
           </View>
         ) : null}
-        {isRecording && (
+        {isRecording && !backgroundProof && (
           <View style={styles.waveformContainer}>
             <RecordingWaveform isRecording={isRecording} />
           </View>

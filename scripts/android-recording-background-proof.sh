@@ -24,8 +24,18 @@ screencap() {
 }
 
 dump_duration() {
-  adb shell uiautomator dump /sdcard/vela-uidump.xml >/dev/null
-  adb exec-out cat /sdcard/vela-uidump.xml
+  local attempt xml
+  for attempt in 1 2 3 4 5 6; do
+    if adb shell uiautomator dump /sdcard/vela-uidump.xml >/dev/null 2>&1; then
+      xml="$(adb exec-out cat /sdcard/vela-uidump.xml 2>/dev/null || true)"
+      if printf '%s' "$xml" | grep -qE 'text="[0-9]{2}:[0-9]{2}"|voice-duration'; then
+        printf '%s' "$xml"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  adb exec-out cat /sdcard/vela-uidump.xml 2>/dev/null || true
 }
 
 seconds_of() {
@@ -35,9 +45,13 @@ seconds_of() {
     const nodes = xml.split("<node");
     let text = "";
     for (const node of nodes) {
-      if (!node.includes("voice-duration")) continue;
       const found = node.match(/text="([^"]*)"/);
-      if (found) text = found[1];
+      if (!found) continue;
+      if (node.includes("voice-duration") && /^(\d\d):(\d\d)$/.test(found[1])) {
+        text = found[1];
+        break;
+      }
+      if (!text && /^(\d\d):(\d\d)$/.test(found[1])) text = found[1];
     }
     const match = /^(\d\d):(\d\d)$/.exec(text);
     if (!match) {
@@ -65,8 +79,11 @@ install_clip() {
 }
 
 echo "background memo proof $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 adb shell pm grant com.quotesnap.app android.permission.RECORD_AUDIO || true
-adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
+if [[ "${sdk:-0}" -ge 33 ]]; then
+  adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
+fi
 install_clip "$ROOT/e2e/android/fixtures/segment-before.m4a" vela-segment-before.m4a
 install_clip "$ROOT/e2e/android/fixtures/segment-after.m4a" vela-segment-after.m4a
 
@@ -107,8 +124,6 @@ adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
 sleep 1
 screencap 04-awake
-AFTER="$(dump_duration | seconds_of || true)"
-echo "timerAfterResume=${AFTER:-missing}"
 
 echo "incoming call"
 if adb emu gsm call 5551212; then
@@ -128,6 +143,8 @@ sleep 2
 adb shell am start -n com.quotesnap.app/.MainActivity >/dev/null
 sleep 2
 screencap 06-resumed
+AFTER="$(dump_duration | seconds_of || true)"
+echo "timerAfterResume=${AFTER:-missing}"
 
 TIMER_OK=0
 if [[ -n "${AFTER:-}" && "$AFTER" =~ ^[0-9]+$ ]]; then
