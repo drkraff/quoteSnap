@@ -83,6 +83,7 @@ export function buildQuoteSnapshotPayload(args: {
       unit: item.unit,
       privateNote: item.private_note,
       priceSource: item.price_source,
+      quantitySource: item.quantity_source,
       optionGroupId: item.option_group_id,
       optionRole: item.option_role,
       roomId: item.room_id,

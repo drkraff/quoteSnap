@@ -8,6 +8,7 @@ export interface AILineItem {
   catalogItemId?: string | null;
   name?: string;
   quantity?: number;
+  quantitySpoken?: boolean | null;
   unit?: string;
   /** Integer cents the contractor said as a sell/charge price. Omit/null if they did not say a sell price. */
   spokenUnitPriceCents?: number | null;

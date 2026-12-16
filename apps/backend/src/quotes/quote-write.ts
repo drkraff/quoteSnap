@@ -22,11 +22,16 @@ import { parseOptionalPrivateNote } from "./private-note.js";
 import { parseOptionalClientSentence } from "./client-sentence.js";
 import { parseOptionalCustomerName, parseOptionalExclusions } from "./customer-fields.js";
 import {
-  inferSnapshotPriceSource,
   isSnapshotPriceSource,
   parseOptionalPriceSource,
+  priceSourceWhenUnset,
   type SnapshotPriceSource,
 } from "./price-source.js";
+import {
+  isQuantitySource,
+  parseOptionalQuantitySource,
+  type QuantitySource,
+} from "./quantity-source.js";
 import {
   isOptionRole,
   selectedOptionTotalCents,
@@ -83,6 +88,7 @@ export type ParsedLineItemInput = {
   privateNote?: string | null;
   /** undefined = omitted (preserve). */
   priceSource?: SnapshotPriceSource;
+  quantitySource?: QuantitySource;
   /** undefined = omitted (preserve); null = explicit clear (with role). */
   optionGroupId?: string | null;
   /** undefined = omitted (preserve); null = explicit clear (with id). */
@@ -101,7 +107,8 @@ export type ResolvedLineItem = {
   catalogItemId: string | null;
   unit: string | null;
   privateNote: string | null;
-  priceSource: SnapshotPriceSource;
+  priceSource: SnapshotPriceSource | null;
+  quantitySource?: QuantitySource;
   optionGroupId: string | null;
   optionRole: OptionRole | null;
   roomId: string | null;
@@ -392,6 +399,15 @@ export function parseLineItemInput(
     priceSource = parsed.source;
   }
 
+  let quantitySource: QuantitySource | undefined;
+  if (hasOwn(raw, "quantitySource")) {
+    const parsed = parseOptionalQuantitySource(raw.quantitySource);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    quantitySource = parsed.source;
+  }
+
   const idKeyPresent = hasOwn(raw, "optionGroupId");
   const roleKeyPresent = hasOwn(raw, "optionRole");
   let optionGroupId: string | null | undefined;
@@ -455,6 +471,7 @@ export function parseLineItemInput(
       unit,
       privateNote,
       priceSource,
+      quantitySource,
       optionGroupId,
       optionRole,
       roomId,
@@ -496,7 +513,10 @@ export function resolveReplacementLineItems(
       | "option_role"
       | "room_id"
       | "client_id"
-    >
+    > & {
+      quantity?: number;
+      quantity_source?: string | null;
+    }
   >,
 ): ResolvedLineItem[] {
   const unused = existing.map((row) => ({ ...row }));
@@ -541,13 +561,27 @@ export function resolveReplacementLineItems(
       privateNote = match?.private_note ?? null;
     }
 
-    let priceSource: SnapshotPriceSource;
+    let priceSource: SnapshotPriceSource | null;
     if (item.priceSource !== undefined) {
       priceSource = item.priceSource;
     } else if (isSnapshotPriceSource(match?.price_source)) {
       priceSource = match.price_source;
     } else {
-      priceSource = inferSnapshotPriceSource(item.unitPriceCents);
+      priceSource = priceSourceWhenUnset(item.unitPriceCents);
+    }
+
+    let quantitySource: QuantitySource | null;
+    if (item.quantitySource !== undefined) {
+      quantitySource = item.quantitySource;
+    } else if (isQuantitySource(match?.quantity_source)) {
+      const storedQuantity =
+        match.quantity == null ? null : coerceStoredQuantity(match.quantity);
+      quantitySource =
+        storedQuantity != null && storedQuantity !== item.quantity
+          ? "typed"
+          : match.quantity_source;
+    } else {
+      quantitySource = null;
     }
 
     let optionGroupId: string | null;
@@ -593,6 +627,7 @@ export function resolveReplacementLineItems(
       unit,
       privateNote,
       priceSource,
+      ...(quantitySource ? { quantitySource } : {}),
       optionGroupId,
       optionRole,
       roomId,
@@ -808,8 +843,8 @@ export const SELECT_LINE_ITEMS_SQL = `SELECT ${LINE_ITEM_COLUMNS}
 
 export const DELETE_LINE_ITEMS_SQL = `DELETE FROM quote_line_items WHERE quote_id = $1`;
 
-export const INSERT_LINE_ITEM_SQL = `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents, confidence, catalog_item_id, unit, private_note, price_source, option_group_id, option_role, room_id, client_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`;
+export const INSERT_LINE_ITEM_SQL = `INSERT INTO quote_line_items (quote_id, name, quantity, unit_price_cents, confidence, catalog_item_id, unit, private_note, price_source, option_group_id, option_role, room_id, client_id, quantity_source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`;
 
 /**
  * Quote metadata + line-item replace on one query function so the caller can
@@ -951,6 +986,7 @@ export async function applyQuotePut(
         item.optionRole,
         item.roomId,
         item.clientId,
+        item.quantitySource ?? null,
       ]);
     }
   }

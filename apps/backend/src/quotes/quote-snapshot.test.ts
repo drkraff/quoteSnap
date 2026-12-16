@@ -56,6 +56,7 @@ function line(overrides: Partial<QuoteLineItemRow> = {}): QuoteLineItemRow {
     unit: "each",
     private_note: SECRET_LINE,
     price_source: "catalog",
+    quantity_source: "heard",
     option_group_id: null,
     option_role: null,
     room_id: ROOM_ID,
@@ -109,6 +110,9 @@ describe("buildQuoteSnapshotPayload", () => {
     assert.equal(json.includes("Keep the tub"), false);
     assert.equal(json.includes("price_source"), false);
     assert.equal(json.includes("priceSource"), false);
+    assert.equal(json.includes("quantity_source"), false);
+    assert.equal(json.includes("quantitySource"), false);
+    assert.equal(json.includes("heard"), false);
     assert.equal(json.includes("privateNote"), false);
     assert.equal(json.includes("r2"), false);
     assert.equal(json.includes("$"), false);

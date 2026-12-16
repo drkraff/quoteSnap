@@ -14,6 +14,7 @@ export type HebrewSpokenLine = {
   unit: "each" | "hour" | "job";
   spokenUnitPriceCents: number | null;
   labour: boolean;
+  quantitySpoken: boolean;
 };
 
 const ONES: Record<string, number> = {
@@ -457,6 +458,7 @@ function lineFromClauses(clauses: Clause[]): HebrewSpokenLine | null {
       unit,
       spokenUnitPriceCents: cents,
       labour: true,
+      quantitySpoken: hours != null,
     };
   }
   const spoken = clauses
@@ -473,6 +475,7 @@ function lineFromClauses(clauses: Clause[]): HebrewSpokenLine | null {
     unit,
     spokenUnitPriceCents: cents,
     labour: false,
+    quantitySpoken: nums.length > 0,
   };
 }
 
@@ -546,6 +549,7 @@ function resultFromLines(
       name: hit?.name ?? line.name,
       catalogItemId: hit?.id ?? null,
       quantity: line.quantity,
+      quantitySpoken: line.quantitySpoken,
       unit: line.unit,
       spokenUnitPriceCents: line.spokenUnitPriceCents,
       spokenMaterialCostCents: null,
