@@ -134,3 +134,36 @@ export function shouldAutoStartVoiceRecording(input: {
   if (input.reuseQuoteId.trim() !== '') return false;
   return parseVoiceAutoStart(input.start);
 }
+
+export const E2E_VOICE_SAMPLE_NAME = 'vela-voice-sample.wav';
+
+export function e2eVoiceSampleEnabled(flag: string | undefined): boolean {
+  return flag === '1';
+}
+
+export function persistedVoiceUri(input: {
+  sampleMode: boolean;
+  sampleUri: string | null;
+  recordingUri: string;
+}): string {
+  if (input.sampleMode && input.sampleUri) return input.sampleUri;
+  return input.recordingUri;
+}
+
+export async function selectPersistedVoiceUri(input: {
+  recordingUri: string;
+  sampleFlag: string | undefined;
+  readSampleUri: () => Promise<string | null>;
+}): Promise<string> {
+  if (!e2eVoiceSampleEnabled(input.sampleFlag)) return input.recordingUri;
+  try {
+    const sampleUri = await input.readSampleUri();
+    return persistedVoiceUri({
+      sampleMode: true,
+      sampleUri,
+      recordingUri: input.recordingUri,
+    });
+  } catch {
+    return input.recordingUri;
+  }
+}

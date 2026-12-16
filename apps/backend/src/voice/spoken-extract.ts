@@ -479,13 +479,14 @@ function findLabourLine(items: AILineItem[]): AILineItem | null {
 
 function upsertLabourLine(
   items: AILineItem[],
-  fields: { quantity: number; unit: "job" | "hour"; cents: number },
+  fields: { quantity: number; unit: "job" | "hour"; cents: number; quantitySpoken: boolean },
 ): void {
   const line = findLabourLine(items);
   if (!line) {
     items.push({
       name: SYNTHESIZED_LABOR_NAME,
       quantity: fields.quantity,
+      quantitySpoken: fields.quantitySpoken,
       unit: fields.unit,
       spokenUnitPriceCents: fields.cents,
       spokenMaterialCostCents: null,
@@ -495,6 +496,7 @@ function upsertLabourLine(
     return;
   }
   line.quantity = fields.quantity;
+  line.quantitySpoken = fields.quantitySpoken;
   line.unit = fields.unit;
   line.spokenMaterialCostCents = null;
   setSpokenPrice(line, fields.cents);
@@ -509,6 +511,7 @@ function applyTranscriptHours(items: AILineItem[], hours: number): void {
   if (line.quantity !== hours) {
     line.quantity = hours;
   }
+  line.quantitySpoken = true;
   if (!Number.isInteger(hours)) {
     line.confidence = Math.max(line.confidence ?? 0, 0.9);
   }
@@ -652,6 +655,7 @@ export function supplementSpokenExtract(
     next.push({
       name,
       quantity: 1,
+      quantitySpoken: false,
       unit: "job",
       spokenUnitPriceCents: cents,
       confidence: 0.9,
@@ -707,12 +711,17 @@ export function supplementSpokenExtract(
   // price). Do not keep an invented 0.5h line, and do not leave the price
   // off so the saved hourly rate can replace it.
   if (labourCharge && !labourCharge.hourly && fromTranscript == null) {
-    upsertLabourLine(next, { quantity: 1, unit: "job", cents: labourCharge.cents });
+    upsertLabourLine(next, { quantity: 1, unit: "job", cents: labourCharge.cents, quantitySpoken: false });
     return { items: next, spokenHours: null };
   }
   if (labourCharge) {
     const quantity = hours ?? 1;
-    upsertLabourLine(next, { quantity, unit: "hour", cents: labourCharge.cents });
+    upsertLabourLine(next, {
+      quantity,
+      unit: "hour",
+      cents: labourCharge.cents,
+      quantitySpoken: hours != null,
+    });
     return { items: next, spokenHours: quantity };
   }
   if (fromTranscript != null) {

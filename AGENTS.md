@@ -72,3 +72,9 @@ Say what changed, why, and how you tested it. A behavior change needs a test. Mo
 - Israel quotes use shekels and metric units, not `$` and feet (#113, #115, `currency.ts`).
 - A duplicated quote must not inherit a sent quote's lock (#111, `duplicate-quote.ts`).
 - Private notes never reach the PDF; do not invent a Hebrew note or merge 3 and 120 into ₪3.20 (#49, #82, #130, `customer-payload.ts`).
+- An emulator voice sample replaces the recording only when `EXPO_PUBLIC_E2E_VOICE_SAMPLE` is `1`. A file named `vela-voice-sample.wav` is not enough (`e2eVoiceSampleEnabled`, `voice-recording-session.test.ts`).
+
+| Rule | What enforces it |
+| --- | --- |
+| A null or legacy price source is not a typed price. | `snapshotPriceSourceFromRow` returns null. `priceSourceWhenUnset` returns null when cents are above zero. Tests in `price-source.test.ts` and `quotes-payload.test.ts`. |
+| A missing source never renders a source caption. A blank price does not add “needs price”. Heard reads “you said”. Defaulted reads “assumed”. | `priceOriginLabel` and `quantityOriginLabel` map only real stored sources. Tests in `apps/mobile/src/utils/price-source.test.ts` and `line-origin.test.tsx`. |

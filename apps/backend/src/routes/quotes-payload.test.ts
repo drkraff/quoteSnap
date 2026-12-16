@@ -177,7 +177,7 @@ describe("lineItemRowToResponse", () => {
     );
   });
 
-  it("maps stored price_source and infers known/unknown on pre-migration null", () => {
+  it("maps a stored price source and leaves a null source null", () => {
     assert.equal(lineItemRowToResponse(lineItemRow()).priceSource, "catalog");
     assert.equal(
       lineItemRowToResponse(lineItemRow({ price_source: "spoken", unit_price_cents: 850 })).priceSource,
@@ -188,12 +188,36 @@ describe("lineItemRowToResponse", () => {
       "computed",
     );
     assert.equal(
-      lineItemRowToResponse(lineItemRow({ price_source: null, unit_price_cents: 1500 })).priceSource,
+      lineItemRowToResponse(lineItemRow({ price_source: "known", unit_price_cents: 2500 })).priceSource,
       "known",
     );
     assert.equal(
+      lineItemRowToResponse(lineItemRow({ price_source: null, unit_price_cents: 1500 })).priceSource,
+      null,
+    );
+    assert.equal(
       lineItemRowToResponse(lineItemRow({ price_source: null, unit_price_cents: 0 })).priceSource,
-      "unknown",
+      null,
+    );
+  });
+
+  it("returns each stored quantity source and null when the column is empty", () => {
+    assert.equal(lineItemRowToResponse(lineItemRow()).quantitySource, undefined);
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "heard" })).quantitySource,
+      "heard",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "typed" })).quantitySource,
+      "typed",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "defaulted" })).quantitySource,
+      "defaulted",
+    );
+    assert.equal(
+      lineItemRowToResponse(lineItemRow({ quantity_source: "spoken" })).quantitySource,
+      undefined,
     );
   });
 

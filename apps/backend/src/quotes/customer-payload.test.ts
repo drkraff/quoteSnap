@@ -29,6 +29,7 @@ describe("toCustomerQuotePayload", () => {
           privateNote: SECRET_LINE,
           notes: "also not customer-facing",
           priceSource: "spoken",
+          quantitySource: "heard",
         },
       ],
     });
@@ -67,6 +68,9 @@ describe("toCustomerQuotePayload", () => {
     assert.equal(json.includes("notes"), false);
     assert.equal(json.includes("priceSource"), false);
     assert.equal(json.includes("price_source"), false);
+    assert.equal(json.includes("quantitySource"), false);
+    assert.equal(json.includes("quantity_source"), false);
+    assert.equal(json.includes("heard"), false);
     assert.equal(json.includes("Appliances and decorative lighting not included."), true);
     assert.equal(customerQuotePayloadKeys().includes("privateNote"), false);
     assert.equal(customerLinePayloadKeys().includes("priceSource"), false);

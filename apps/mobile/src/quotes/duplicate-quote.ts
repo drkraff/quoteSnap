@@ -26,6 +26,7 @@ import {
   serializeLineItems,
   type LineItem,
 } from '../utils/line-items';
+import { parseQuantitySource } from '../utils/quantity-source';
 import type { PriceSource } from '../utils/price-source';
 
 export const DUPLICATE_QUOTE_LABEL = 'Duplicate';
@@ -220,6 +221,8 @@ function copyLines(
     }
     const priceSource = priceSourceForCopy(item);
     if (priceSource) next.priceSource = priceSource;
+    const quantitySource = parseQuantitySource(item.quantitySource);
+    if (quantitySource) next.quantitySource = quantitySource;
     if (item.materialCostCents != null && item.materialCostCents > 0) {
       next.materialCostCents = item.materialCostCents;
     }

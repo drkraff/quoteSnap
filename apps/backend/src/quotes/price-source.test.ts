@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  inferSnapshotPriceSource,
   parseOptionalPriceSource,
+  priceSourceWhenUnset,
   SNAPSHOT_PRICE_SOURCES,
   snapshotPriceSourceFromRow,
 } from "./price-source.js";
@@ -37,19 +37,19 @@ describe("parseOptionalPriceSource", () => {
 
 describe("snapshotPriceSourceFromRow", () => {
   it("keeps a stored attach source", () => {
-    assert.equal(snapshotPriceSourceFromRow("spoken", 850), "spoken");
-    assert.equal(snapshotPriceSourceFromRow("catalog", 17500), "catalog");
-    assert.equal(snapshotPriceSourceFromRow("learned", 5200), "learned");
-    assert.equal(snapshotPriceSourceFromRow("computed", 7500), "computed");
-    assert.equal(snapshotPriceSourceFromRow("unknown", 0), "unknown");
-    assert.equal(snapshotPriceSourceFromRow("known", 2500), "known");
+    assert.equal(snapshotPriceSourceFromRow("spoken"), "spoken");
+    assert.equal(snapshotPriceSourceFromRow("catalog"), "catalog");
+    assert.equal(snapshotPriceSourceFromRow("learned"), "learned");
+    assert.equal(snapshotPriceSourceFromRow("computed"), "computed");
+    assert.equal(snapshotPriceSourceFromRow("unknown"), "unknown");
+    assert.equal(snapshotPriceSourceFromRow("known"), "known");
   });
 
-  it("infers known vs unknown on pre-migration NULL without inventing a price", () => {
-    assert.equal(snapshotPriceSourceFromRow(null, 1500), "known");
-    assert.equal(snapshotPriceSourceFromRow(null, 0), "unknown");
-    assert.equal(inferSnapshotPriceSource(1), "known");
-    assert.equal(inferSnapshotPriceSource(0), "unknown");
+  it("leaves a null source null when the price is above zero", () => {
+    assert.equal(snapshotPriceSourceFromRow(null), null);
+    assert.equal(snapshotPriceSourceFromRow(undefined), null);
+    assert.equal(priceSourceWhenUnset(1500), null);
+    assert.equal(priceSourceWhenUnset(0), "unknown");
   });
 });
 

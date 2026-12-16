@@ -1,6 +1,6 @@
 # Android emulator proof
 
-Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the stub total and Kitchen room, syncs, and opens the PDF share sheet. Each step saves a screenshot.
+Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the Kitchen faucet line total and Kitchen room, syncs, and opens the PDF share sheet. The stub draft also shows catalog, rate card, typed, and blank prices, plus you-said and typed quantities. The faucet stays the last line. Each step saves a screenshot.
 
 Ordinary CI (`.github/workflows/ci.yml`) does not run this. UI-touching pull requests still attach the screenshots.
 
@@ -71,3 +71,13 @@ Screenshots are named `01-login` through `17-logged-in-quote`, plus `14b-totals`
 The action's default AVD is 320×640, which is why the profile is set explicitly. A truncated emulator zip is retried once. A Maestro failure is not retried. `bash scripts/android-e2e-avd-skin.sh --self-test` checks the LCD config rewrite without an emulator.
 
 Do not add this job to `ci.yml` and do not mark it required. A red emulator run must not block unrelated pull requests.
+
+## Voice sample
+
+`npm run android:e2e -- --voice-sample` is the one check for a voice-accuracy change. It signs up, records a quote, and stops. The drafted line is **Labor** at **$100.00**.
+
+The CI emulator has no virtual audio cable, and the emulator action does not publish the gRPC `injectAudio` port, so the guest microphone cannot play a file. Signup clears app data, so the script copies `e2e/android/fixtures/sample-quote.wav` into the app files directory after that flow and sets `EXPO_PUBLIC_E2E_VOICE_SAMPLE=1` before Metro starts. Stopping the recording uploads that file only when that flag is `1`. A release build leaves the flag unset and uploads the microphone take even if that filename is on the phone. The file is the 440 Hz tone already in the repo. [verify-vela](../.cursor/skills/verify-vela/SKILL.md) already pairs it with `apps/backend/src/voice/fixtures/labour-100` (`labour 100`). The mock requires those bytes, then runs that transcript through the pricing pipeline for the United States profile (hourly rate $75). The spoken $100 wins.
+
+The quote text is `artifacts/android-e2e/quote.txt`. The draft screenshot is `voice-sample-quote.png` in the same directory.
+
+[`.github/workflows/android-voice-sample.yml`](../.github/workflows/android-voice-sample.yml) runs this mode on `workflow_dispatch` and on pull requests that change the voice pipeline or this check. It uses the same Pixel, API 34 emulator as the UI workflow. It is not part of `ci.yml` and it is not a required check. The default `npm run android:e2e` command still expects Kitchen faucet at $255.00.
