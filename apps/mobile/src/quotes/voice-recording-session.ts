@@ -1,14 +1,76 @@
+import { RESUME_KIND_VOICE } from './resume-checkpoint';
+
 export const VOICE_UPLOAD_RETRY_BODY =
   'The recording is saved on this phone, but it did not join the upload queue. Try again.';
 
 export const VOICE_UPLOAD_RETRY_LABEL = 'Try again';
 
-/** Background ends the take. Inactive (notification shade) does not. */
-export function shouldPersistRecordingOnBackground(
-  appState: string,
-  isRecording: boolean,
-): boolean {
-  return isRecording && appState === 'background';
+export const MIC_STOPPED_BODY =
+  'The mic stopped. This part of the memo is saved on this phone.';
+
+export const MIC_CONTINUE_LABEL = 'Continue';
+
+export const MIC_FINISH_LABEL = 'Finish';
+
+export type VoiceTakePhase = 'idle' | 'recording' | 'held' | 'stopped';
+
+export type VoiceFocus = 'gain' | 'loss' | 'loss_transient' | 'loss_transient_can_duck';
+
+export type VoiceTakeSignal =
+  | { type: 'app_state'; state: string }
+  | { type: 'audio_focus'; focus: VoiceFocus }
+  | { type: 'stop' }
+  | { type: 'continue' }
+  | { type: 'finish' };
+
+export type VoiceTakeEffect = 'none' | 'keep_recording' | 'hold' | 'record_next' | 'enqueue';
+
+export function decideTake(phase: VoiceTakePhase, signal: VoiceTakeSignal): { effect: VoiceTakeEffect } {
+  if (signal.type === 'app_state') {
+    return { effect: phase === 'recording' ? 'keep_recording' : 'none' };
+  }
+  if (signal.type === 'audio_focus') {
+    if (phase !== 'recording') return { effect: 'none' };
+    if (signal.focus === 'loss' || signal.focus === 'loss_transient') return { effect: 'hold' };
+    return { effect: 'none' };
+  }
+  if (signal.type === 'continue') {
+    return { effect: phase === 'held' ? 'record_next' : 'none' };
+  }
+  if (signal.type === 'stop' || signal.type === 'finish') {
+    if (phase === 'recording' || phase === 'held') return { effect: 'enqueue' };
+    return { effect: 'none' };
+  }
+  return { effect: 'none' };
+}
+
+export function durationSecondsFromMillis(durationMillis: number): number {
+  if (!Number.isFinite(durationMillis) || durationMillis <= 0) return 0;
+  return Math.floor(durationMillis / 1000);
+}
+
+export function memoSeconds(heldSeconds: number, segmentSeconds: number): number {
+  const held = Number.isFinite(heldSeconds) && heldSeconds > 0 ? Math.floor(heldSeconds) : 0;
+  const segment = Number.isFinite(segmentSeconds) && segmentSeconds > 0 ? Math.floor(segmentSeconds) : 0;
+  return held + segment;
+}
+
+export function isVoiceHoldPath(uri: string): boolean {
+  const name = uri.split('?')[0]?.split('/').pop() ?? '';
+  return name.startsWith('voice-hold-') && name.endsWith('.m4a');
+}
+
+export function savedHoldUri(input: {
+  checkpoint: { kind: string; audioUri?: string | null } | null;
+  quoteStatus: string | null;
+  uploadQueued: boolean;
+}): string | null {
+  if (input.uploadQueued || input.quoteStatus === 'ai_processing') return null;
+  const checkpoint = input.checkpoint;
+  if (!checkpoint || checkpoint.kind !== RESUME_KIND_VOICE) return null;
+  const uri = checkpoint.audioUri?.trim() ?? '';
+  if (!isVoiceHoldPath(uri)) return null;
+  return uri;
 }
 
 export type VoiceStopFailureUx = 'quiet' | 'mic_settings' | 'save_alert';

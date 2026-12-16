@@ -47,6 +47,7 @@ const config: ExpoConfig = {
       LSApplicationQueriesSchemes: ['sms'],
       NSMicrophoneUsageDescription:
         'Vela needs microphone access to record voice quotes.',
+      UIBackgroundModes: ['audio'],
       NSCameraUsageDescription:
         'Vela needs camera access to attach job photos to a quote.',
       NSPhotoLibraryUsageDescription:
