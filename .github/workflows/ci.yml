@@ -39,6 +39,11 @@ jobs:
       - name: Check migrations are append-only and sequential
         run: node scripts/check-migrations.mjs
 
+      - name: Check emulator proofs are run by a workflow
+        run: |
+          node scripts/check-proof-workflows.mjs
+          node --test scripts/check-proof-workflows.test.mjs e2e/android/segment-speech.test.mjs
+
       - name: Check new TypeScript comments
         run: node scripts/check-new-comments.mjs
 

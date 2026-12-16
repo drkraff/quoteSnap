@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -15,11 +18,15 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 
 class RecordingForegroundService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private var focusRequest: AudioFocusRequest? = null
+  private var stealRequest: AudioFocusRequest? = null
+  private var stealListener: AudioManager.OnAudioFocusChangeListener? = null
+  private var stealReceiver: BroadcastReceiver? = null
   private var acceptFocusLoss = true
   private var acceptFocusLossAt = 0L
   private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -48,12 +55,18 @@ class RecordingForegroundService : Service() {
     acceptFocusLoss = true
     acceptFocusLossAt = SystemClock.uptimeMillis() + 1500L
     acquireWakeLock()
+    abandonSteal()
+    registerStealReceiver()
     requestFocus()
+    Log.i(TAG, "recording foreground service started")
     return START_NOT_STICKY
   }
 
   override fun onDestroy() {
+    Log.i(TAG, "recording foreground service stopped")
     acceptFocusLoss = false
+    unregisterStealReceiver()
+    abandonSteal()
     abandonFocus()
     releaseWakeLock()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -131,6 +144,73 @@ class RecordingForegroundService : Service() {
     }
   }
 
+  private fun registerStealReceiver() {
+    if (stealReceiver != null) return
+    if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        stealFocus()
+      }
+    }
+    val filter = IntentFilter(STEAL_ACTION)
+    if (Build.VERSION.SDK_INT >= 33) {
+      registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+    } else {
+      registerReceiver(receiver, filter)
+    }
+    stealReceiver = receiver
+  }
+
+  private fun unregisterStealReceiver() {
+    val receiver = stealReceiver
+    stealReceiver = null
+    if (receiver == null) return
+    try {
+      unregisterReceiver(receiver)
+    } catch (_: IllegalArgumentException) {
+    }
+  }
+
+  private fun stealFocus() {
+    val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val listener = AudioManager.OnAudioFocusChangeListener { }
+    stealListener = listener
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+      val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        .setAudioAttributes(attributes)
+        .setOnAudioFocusChangeListener(listener)
+        .build()
+      stealRequest = request
+      manager.requestAudioFocus(request)
+    } else {
+      @Suppress("DEPRECATION")
+      manager.requestAudioFocus(
+        listener,
+        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+      )
+    }
+    Log.i(TAG, "recording focus steal requested")
+  }
+
+  private fun abandonSteal() {
+    val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val request = stealRequest
+    val listener = stealListener
+    stealRequest = null
+    stealListener = null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && request != null) {
+      manager.abandonAudioFocusRequest(request)
+    } else if (listener != null) {
+      @Suppress("DEPRECATION")
+      manager.abandonAudioFocus(listener)
+    }
+  }
+
   private fun abandonFocus() {
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val request = focusRequest
@@ -144,6 +224,8 @@ class RecordingForegroundService : Service() {
   }
 
   companion object {
+    private const val TAG = "RecordingForeground"
+    private const val STEAL_ACTION = "com.quotesnap.app.STEAL_RECORDING_FOCUS"
     private const val CHANNEL_ID = "vela-recording"
     private const val NOTIFICATION_ID = 4108
     private const val MAX_HOLD_MS = 4L * 60L * 60L * 1000L

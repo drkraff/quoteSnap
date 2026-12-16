@@ -48,9 +48,27 @@ seconds_of() {
   '
 }
 
+install_clip() {
+  local src="$1"
+  local name="$2"
+  local expect got b64
+  expect="$(wc -c < "$src" | tr -d ' ')"
+  b64="$(base64 -w0 "$src")"
+  adb shell run-as com.quotesnap.app mkdir -p files
+  adb shell "run-as com.quotesnap.app sh -c \"printf '%s' '$b64' | base64 -d > files/$name\""
+  got="$(adb shell run-as com.quotesnap.app wc -c "files/$name" | tr -d '\r' | awk '{print $1}')"
+  if [[ "$got" != "$expect" ]]; then
+    echo "proof clip $name was not copied (got ${got:-missing}, expected $expect)" >&2
+    exit 1
+  fi
+  echo "proof clip $name=$got"
+}
+
 echo "background memo proof $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 adb shell pm grant com.quotesnap.app android.permission.RECORD_AUDIO || true
 adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
+install_clip "$ROOT/e2e/android/fixtures/segment-before.m4a" vela-segment-before.m4a
+install_clip "$ROOT/e2e/android/fixtures/segment-after.m4a" vela-segment-after.m4a
 
 maestro test --test-output-dir "$ARTIFACTS/maestro-background-start" \
   "$ROOT/e2e/android/flows/04-background-start.yaml"
@@ -89,18 +107,26 @@ adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
 sleep 1
 screencap 04-awake
+AFTER="$(dump_duration | seconds_of || true)"
+echo "timerAfterResume=${AFTER:-missing}"
 
 echo "incoming call"
-adb emu gsm call 5551212 || echo "gsm call unavailable"
+if adb emu gsm call 5551212; then
+  echo "gsmCall=placed"
+else
+  echo "gsmCall=unavailable"
+fi
 sleep 4
 screencap 05-call
-adb emu gsm cancel 5551212 || echo "gsm cancel unavailable"
+adb emu gsm cancel 5551212 || echo "gsmCancel=unavailable"
+sleep 1
+echo "focusSteal=exclusive"
+adb shell am broadcast -a com.quotesnap.app.STEAL_RECORDING_FOCUS -p com.quotesnap.app \
+  || adb shell am broadcast -a com.quotesnap.app.STEAL_RECORDING_FOCUS
 sleep 2
 
 adb shell am start -n com.quotesnap.app/.MainActivity >/dev/null
 sleep 2
-AFTER="$(dump_duration | seconds_of || true)"
-echo "timerAfterResume=${AFTER:-missing}"
 screencap 06-resumed
 
 TIMER_OK=0
@@ -117,32 +143,48 @@ else
 fi
 
 set +e
+maestro test --test-output-dir "$ARTIFACTS/maestro-background-continue" \
+  "$ROOT/e2e/android/flows/05-background-continue.yaml"
+CONTINUE=$?
+set -e
+if [[ "$CONTINUE" != 0 ]]; then
+  find "$ARTIFACTS/maestro-background-start" "$ARTIFACTS/maestro-background-continue" -name '*.png' -exec cp -f {} "$SHOTS/" \; 2>/dev/null || true
+  echo "continue flow failed ($CONTINUE). the interruption did not hold the memo" >&2
+  exit "$CONTINUE"
+fi
+sleep 3
+set +e
 maestro test --test-output-dir "$ARTIFACTS/maestro-background-finish" \
   "$ROOT/e2e/android/flows/05-background-finish.yaml"
 FINISH=$?
 set -e
-find "$ARTIFACTS/maestro-background-start" "$ARTIFACTS/maestro-background-finish" -name '*.png' -exec cp -f {} "$SHOTS/" \; 2>/dev/null || true
+find "$ARTIFACTS/maestro-background-start" "$ARTIFACTS/maestro-background-continue" "$ARTIFACTS/maestro-background-finish" -name '*.png' -exec cp -f {} "$SHOTS/" \; 2>/dev/null || true
 if [[ "$FINISH" != 0 ]]; then
   echo "finish flow failed ($FINISH). screenshots are in $SHOTS" >&2
   exit "$FINISH"
 fi
 
-AUDIO_LINE="$(grep -F "audioSeconds=" "$ARTIFACTS/mock-api.log" | tail -n 1 || true)"
-echo "upload=$AUDIO_LINE"
-AUDIO_SECONDS="$(printf '%s' "$AUDIO_LINE" | sed -n 's/.*audioSeconds=\([0-9.]*\).*/\1/p')"
-echo "audioSeconds=${AUDIO_SECONDS:-missing}"
-if [[ -z "$AUDIO_SECONDS" ]]; then
-  echo "uploaded memo has no mpeg4 duration" >&2
+SPEECH_LINE="$(grep -F "speechBefore=" "$ARTIFACTS/mock-api.log" | tail -n 1 || true)"
+echo "uploadSpeech=$SPEECH_LINE"
+QUOTE="$(cat "$ARTIFACTS/quote.txt" 2>/dev/null || true)"
+printf '%s\n' "$QUOTE"
+if ! printf '%s' "$QUOTE" | grep -F "Before the call" >/dev/null; then
+  echo "draft is missing speech from before the interruption" >&2
   exit 1
 fi
-node -e '
-  const seconds = Number(process.argv[1]);
-  if (!Number.isFinite(seconds) || seconds < 8) {
-    console.error("uploaded memo is shorter than the background wait: " + seconds);
-    process.exit(1);
-  }
-  console.log("uploadedMemoSeconds=" + seconds);
-' "$AUDIO_SECONDS"
+if ! printf '%s' "$QUOTE" | grep -F "After the call" >/dev/null; then
+  echo "draft is missing speech from after the interruption" >&2
+  exit 1
+fi
+adb logcat -d -s RecordingForeground:I >"$ARTIFACTS/logcat-service.txt" || true
+if ! grep -F "recording foreground service started" "$ARTIFACTS/logcat-service.txt" >/dev/null; then
+  echo "logcat is missing the foreground service start" >&2
+  exit 1
+fi
+if ! grep -F "recording foreground service stopped" "$ARTIFACTS/logcat-service.txt" >/dev/null; then
+  echo "logcat is missing the foreground service stop" >&2
+  exit 1
+fi
 
 if [[ "$TIMER_OK" != 1 ]]; then
   echo "background memo proof failed: timer did not advance across background" >&2

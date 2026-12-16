@@ -44,6 +44,10 @@ if [[ "$VOICE_SAMPLE" == 1 ]]; then
   export ANDROID_E2E_VOICE_SAMPLE=1
   export EXPO_PUBLIC_E2E_VOICE_SAMPLE=1
 fi
+if [[ "$BACKGROUND_PROOF" == 1 ]]; then
+  export ANDROID_E2E_BACKGROUND_PROOF=1
+  export EXPO_PUBLIC_E2E_BACKGROUND_PROOF=1
+fi
 
 cleanup() {
   local status=$?
@@ -482,13 +486,13 @@ run_maestro() {
   # The workflow retries a truncated emulator zip only when Maestro never started.
   touch "$ARTIFACTS/maestro-started"
   local code=0
-  if [[ "$VOICE_SAMPLE" == 1 ]]; then
+  if [[ "$VOICE_SAMPLE" == 1 || "$BACKGROUND_PROOF" == 1 ]]; then
     set +e
     maestro test --test-output-dir "$out" \
       "$ROOT/e2e/android/flows/01-signup.yaml"
     code=$?
     set -e
-    if [[ "$code" == 0 ]]; then
+    if [[ "$code" == 0 && "$VOICE_SAMPLE" == 1 ]]; then
       install_voice_sample
       set +e
       maestro test --test-output-dir "$out" \

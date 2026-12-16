@@ -1,0 +1,12 @@
+appId: com.quotesnap.app
+---
+- extendedWaitUntil:
+    visible: "The mic stopped. This part of the memo is saved on this phone."
+    timeout: 20000
+- takeScreenshot: background-held
+- tapOn:
+    id: voice-continue
+- extendedWaitUntil:
+    visible: "Tap to stop"
+    timeout: 30000
+- takeScreenshot: background-second-segment

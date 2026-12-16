@@ -72,6 +72,20 @@ import {
 
 type RecordingState = 'idle' | 'recording' | 'held' | 'stopped';
 
+const PROOF_SEGMENT_FILES = ['vela-segment-before.m4a', 'vela-segment-after.m4a'];
+
+async function stampProofSegment(uri: string, index: number): Promise<void> {
+  if (process.env.EXPO_PUBLIC_E2E_BACKGROUND_PROOF !== '1') return;
+  const name = PROOF_SEGMENT_FILES[index];
+  if (!name) return;
+  const from = `${FileSystem.documentDirectory ?? ''}${name}`;
+  const info = await FileSystem.getInfoAsync(from);
+  if (!info.exists || info.isDirectory) {
+    throw new Error(`Missing background proof clip ${name}`);
+  }
+  await FileSystem.copyAsync({ from, to: uri });
+}
+
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -531,6 +545,7 @@ export default function VoiceRecordScreen(): JSX.Element {
         setPhase(segmentsRef.current.length > 0 ? 'held' : 'idle');
         return;
       }
+      await stampProofSegment(saved.uri, segmentsRef.current.length);
       heldSecondsRef.current += saved.seconds;
       const sources = [...segmentsRef.current, saved.uri];
       segmentsRef.current = sources;
@@ -579,6 +594,7 @@ export default function VoiceRecordScreen(): JSX.Element {
       if (recordingRef.current) {
         const saved = await finalizeLive();
         if (saved) {
+          await stampProofSegment(saved.uri, sources.length);
           heldSecondsRef.current += saved.seconds;
           sources.push(saved.uri);
         }

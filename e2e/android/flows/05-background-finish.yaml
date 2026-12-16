@@ -1,27 +1,10 @@
 appId: com.quotesnap.app
 ---
-- launchApp:
-    stopApp: false
-    clearState: false
 - extendedWaitUntil:
-    visible:
-      id: voice-duration
-    timeout: 30000
-- takeScreenshot: background-resumed
-- runFlow:
-    when:
-      visible: "The mic stopped. This part of the memo is saved on this phone."
-    commands:
-      - takeScreenshot: background-held
-      - tapOn:
-          id: voice-finish
-- runFlow:
-    when:
-      visible: "Tap to stop"
-    commands:
-      - takeScreenshot: background-still-recording
-      - tapOn:
-          id: voice-mic
+    visible: "Tap to stop"
+    timeout: 20000
+- tapOn:
+    id: voice-mic
 - extendedWaitUntil:
     visible:
       id: building-quote
@@ -31,6 +14,9 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 45000
 - extendedWaitUntil:
-    visible: ".*Kitchen faucet.*"
+    visible: "Before the call"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "After the call"
     timeout: 30000
 - takeScreenshot: background-draft

@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AFTER_LINE, BEFORE_LINE, speechLinesInUpload } from './segment-speech.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(here, '..', '..');
@@ -190,6 +191,10 @@ function quoteJson(quote) {
 
 function voiceSampleMode() {
   return process.env.ANDROID_E2E_VOICE_SAMPLE === '1';
+}
+
+function backgroundProofMode() {
+  return process.env.ANDROID_E2E_BACKGROUND_PROOF === '1';
 }
 
 function uploadHasSample(raw) {
@@ -665,6 +670,25 @@ async function handle(req, res) {
         return;
       }
       draft = spokenDraftFor(user);
+      writeQuoteText(draft.text);
+    } else if (backgroundProofMode()) {
+      const names = speechLinesInUpload(raw);
+      logLine(
+        `speechBefore=${names.includes(BEFORE_LINE) ? 'yes' : 'no'} speechAfter=${names.includes(AFTER_LINE) ? 'yes' : 'no'}`,
+      );
+      const lineItems = names.map((name) => ({
+        name,
+        quantity: 1,
+        unitPriceCents: 1000,
+        unit: 'each',
+        confidence: 1,
+        priceSource: 'spoken',
+      }));
+      draft = {
+        lineItems,
+        totalCents: lineItems.length * 1000,
+        text: names.join('\n'),
+      };
       writeQuoteText(draft.text);
     }
     const quote = createVoiceQuote(user, clientKey, draft);

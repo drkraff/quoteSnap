@@ -15,6 +15,8 @@ on:
       - apps/mobile/src/quotes/voice-recording-session.test.ts
       - e2e/android/**
       - scripts/android-e2e
+      - scripts/android-recording-background-proof.sh
+      - scripts/check-proof-workflows.mjs
       - .github/workflows/android-voice-sample.yml
 
 concurrency:
@@ -27,9 +29,28 @@ permissions:
 
 jobs:
   emulator:
-    name: voice sample (pixel)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: voice sample (pixel)
+            api: 34
+            profile: pixel_6
+            args: --voice-sample
+            artifact: voice-sample-e2e
+          - name: background proof (pixel)
+            api: 34
+            profile: pixel_6
+            args: --background-proof
+            artifact: background-proof-e2e
+          - name: background proof (api 28)
+            api: 28
+            profile: pixel_2
+            args: --background-proof
+            artifact: background-proof-api28
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +75,7 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Build debug APK
-        run: npm run android:e2e -- --build-only --voice-sample
+        run: npm run android:e2e -- --build-only ${{ matrix.args }}
 
       - name: Free disk for the emulator image
         run: |
@@ -86,17 +107,17 @@ jobs:
         env:
           ANDROID_E2E_AVD: test
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
           avd-name: test
           force-avd-creation: true
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
-          script: npm run android:e2e -- --assume-emulator --skip-build --voice-sample
+          script: npm run android:e2e -- --assume-emulator --skip-build ${{ matrix.args }}
 
       - name: Check whether Maestro started
         id: maestro
@@ -115,17 +136,17 @@ jobs:
         env:
           ANDROID_E2E_AVD: test
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
           avd-name: test
           force-avd-creation: true
           ram-size: 2048
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048
-          script: npm run android:e2e -- --assume-emulator --skip-build --voice-sample
+          script: npm run android:e2e -- --assume-emulator --skip-build ${{ matrix.args }}
 
       - name: Fail the job when Maestro failed
         if: steps.emulator.outcome == 'failure' && steps.maestro.outputs.started == 'true'
@@ -139,10 +160,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: voice-sample-e2e
+          name: ${{ matrix.artifact }}
           path: |
             artifacts/android-e2e/quote.txt
-            artifacts/android-e2e/voice-sample-quote.png
             artifacts/android-e2e/logcat.txt
+            artifacts/android-e2e/logcat-service.txt
+            artifacts/android-e2e/background-memo.log
             artifacts/android-e2e/*.png
+            artifacts/android-e2e/background/*.png
           if-no-files-found: error
