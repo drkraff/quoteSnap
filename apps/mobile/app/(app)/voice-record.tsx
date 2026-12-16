@@ -47,6 +47,8 @@ import {
   savedHoldUri,
   shouldClearVoiceCheckpointOnLeave,
   voiceAfterStopHref,
+  E2E_VOICE_SAMPLE_NAME,
+  selectPersistedVoiceUri,
   shouldAutoStartVoiceRecording,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
@@ -396,14 +398,35 @@ export default function VoiceRecordScreen(): JSX.Element {
       }
 
       const dest = localVoiceAudioPath(newQuoteId, FileSystem.documentDirectory);
-      if (usable.length === 1 && usable[0] === dest) {
+      let files = usable;
+      if (usable.length === 1) {
+        const chosen = await selectPersistedVoiceUri({
+          recordingUri: usable[0],
+          sampleFlag: process.env.EXPO_PUBLIC_E2E_VOICE_SAMPLE,
+          readSampleUri: async () => {
+            const candidate = `${FileSystem.documentDirectory ?? ''}${E2E_VOICE_SAMPLE_NAME}`;
+            const info = await FileSystem.getInfoAsync(candidate);
+            return info.exists ? candidate : null;
+          },
+        });
+        files = [chosen];
+      }
+      if (files.length === 1 && files[0] === dest) {
         persisted = true;
-      } else if (usable.length === 1) {
+      } else if (files.length === 1) {
         const existing = await FileSystem.getInfoAsync(dest);
         if (existing.exists) {
           await FileSystem.deleteAsync(dest, { idempotent: true });
         }
-        await FileSystem.moveAsync({ from: usable[0], to: dest });
+        if (files[0] === usable[0]) {
+          await FileSystem.moveAsync({ from: files[0], to: dest });
+        } else {
+          try {
+            await FileSystem.copyAsync({ from: files[0], to: dest });
+          } catch {
+            await FileSystem.moveAsync({ from: usable[0], to: dest });
+          }
+        }
         persisted = true;
       } else {
         const existing = await FileSystem.getInfoAsync(dest);

@@ -50,6 +50,7 @@ describe("supplementSpokenExtract", () => {
         spokenMaterialCostCents: null,
         catalogUnitPriceCents: 10000,
         confidence: 0.9,
+        quantitySource: "heard",
         roomName: "living room",
       },
       10000,
@@ -113,6 +114,7 @@ describe("supplementSpokenExtract", () => {
         spokenMaterialCostCents: null,
         catalogUnitPriceCents: null,
         confidence: 0.8,
+        quantitySource: "heard",
         roomName: null,
       },
       900,
@@ -237,6 +239,7 @@ describe("spoken labour price beats the saved hourly rate", () => {
       assert.equal(lineItems[0]?.unit, "job", transcript);
       assert.equal(lineItems[0]?.unitPriceCents, 10000, transcript);
       assert.equal(lineItems[0]?.priceSource, "spoken", transcript);
+      assert.equal(lineItems[0]?.quantitySource, "defaulted", transcript);
       assert.equal(lineItems.some((line) => line.quantity === 0.5), false, transcript);
     }
 
@@ -312,6 +315,7 @@ describe("spoken labour price beats the saved hourly rate", () => {
     assert.equal(lineItems[0]?.unit, "hour");
     assert.equal(lineItems[0]?.unitPriceCents, 10000);
     assert.equal(lineItems[0]?.priceSource, "spoken");
+    assert.equal(lineItems[0]?.quantitySource, "heard");
     assert.equal(totalCents, 30000);
   });
 

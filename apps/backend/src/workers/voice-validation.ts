@@ -7,6 +7,7 @@ import {
   isStorableQuantity,
   POSTGRES_INTEGER_MAX,
 } from "../quotes/integer-money.js";
+import { quantitySourceFromVoice, type QuantitySource } from "../quotes/quantity-source.js";
 import type { AILineItem } from "../types/voice.js";
 import { normalizeRoomName } from "../quotes/rooms.js";
 import {
@@ -42,6 +43,7 @@ export interface BuiltVoiceLine {
   catalogItemId: string | null;
   name: string;
   quantity: number;
+  quantitySource: QuantitySource;
   unit: string | null;
   spokenUnitPriceCents: number | null;
   spokenMaterialCostCents: number | null;
@@ -54,6 +56,7 @@ export interface ValidatedLineItem {
   catalogItemId: string | null;
   name: string;
   quantity: number;
+  quantitySource: QuantitySource;
   unit: string | null;
   unitPriceCents: number | null;
   priceSource: PriceSource;
@@ -71,20 +74,23 @@ export function parseSpokenUnitPriceCents(value: unknown): number | null {
   return value as number;
 }
 
-function parseVoiceQuantity(value: unknown, unit: string | null): number {
+function readVoiceQuantity(
+  value: unknown,
+  unit: string | null,
+): { quantity: number; supplied: boolean } {
   if (parseCatalogUnit(unit) === "hour" && isStorableHours(value)) {
-    return value;
+    return { quantity: value, supplied: true };
   }
   if (isStorableQuantity(value)) {
-    return value;
+    return { quantity: value, supplied: true };
   }
   if (typeof value === "number" && Number.isFinite(value) && value >= 1) {
     const rounded = Math.round(value);
     if (isStorableQuantity(rounded)) {
-      return rounded;
+      return { quantity: rounded, supplied: true };
     }
   }
-  return 1;
+  return { quantity: 1, supplied: false };
 }
 
 /**
@@ -208,10 +214,15 @@ export function buildVoiceLineItems(
     const spokenUnit = canonicalVoiceUnit(item.unit);
     const unit = resolveVoiceUnit(spokenUnit, catalogUnit, linearFeet);
 
+    const read = readVoiceQuantity(item.quantity, unit);
     lines.push({
       catalogItemId: catalogId,
       name,
-      quantity: parseVoiceQuantity(item.quantity, unit),
+      quantity: read.quantity,
+      quantitySource: quantitySourceFromVoice({
+        quantitySpoken: item.quantitySpoken,
+        supplied: read.supplied,
+      }),
       unit,
       spokenUnitPriceCents: parseSpokenUnitPriceCents(item.spokenUnitPriceCents),
       spokenMaterialCostCents: parseSpokenUnitPriceCents(item.spokenMaterialCostCents),
@@ -239,6 +250,7 @@ function finalizeLine(
     catalogItemId: line.catalogItemId,
     name: line.name,
     quantity: line.quantity,
+    quantitySource: line.quantitySource,
     unit: line.unit,
     unitPriceCents: attached.unitPriceCents,
     priceSource: attached.priceSource,

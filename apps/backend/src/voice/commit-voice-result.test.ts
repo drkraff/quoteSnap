@@ -27,8 +27,11 @@ function recordingClient(calls: Array<{ sql: string; params: unknown[] | undefin
 
 function assertInsertParams(actual: unknown[] | undefined, expectedPrefix: unknown[]): void {
   assert.ok(actual);
-  assert.deepEqual(actual.slice(0, -1), expectedPrefix);
-  assert.match(String(actual.at(-1)), CLIENT_UUID_RE);
+  assert.deepEqual(actual.slice(0, -2), expectedPrefix);
+  assert.match(String(actual.at(-2)), CLIENT_UUID_RE);
+  assert.ok(
+    actual.at(-1) === "heard" || actual.at(-1) === "typed" || actual.at(-1) === "defaulted",
+  );
 }
 
 describe("replaceVoiceQuoteLines", () => {
@@ -51,6 +54,7 @@ describe("replaceVoiceQuoteLines", () => {
             unitPriceCents: 750,
             confidence: 0.9,
             priceSource: "catalog",
+            quantitySource: "heard",
           },
         ],
       },
@@ -72,6 +76,7 @@ describe("replaceVoiceQuoteLines", () => {
       "catalog",
       null,
     ]);
+    assert.equal(calls[2]!.params?.at(-1), "heard");
     assert.equal(calls[3]!.sql, UPDATE_VOICE_QUOTE_RESULT_SQL);
     assert.deepEqual(calls[3]!.params, ["draft_local", 1500, null, null, null, null, "quote-1", JOB_ID]);
     assert.match(UPDATE_VOICE_QUOTE_RESULT_SQL, /exclusions = COALESCE\(\$5, exclusions\)/);

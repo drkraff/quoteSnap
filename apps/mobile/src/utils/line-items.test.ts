@@ -12,6 +12,7 @@ import {
   formatMoneyCents,
   lineTotalCents,
   addFreeTextLine,
+  setLineQuantity,
   parseLineQuantityInput,
   isUnknownUnitPrice,
   serializeLineItems,
@@ -51,6 +52,7 @@ describe('addItem', () => {
       quantity: 1,
       unitPriceCents: 500,
       priceSource: 'catalog',
+      quantitySource: 'defaulted',
     });
   });
 
@@ -90,6 +92,24 @@ describe('updateQuantity', () => {
     ];
     const result = updateQuantity(items, 0, 1);
     expect(result[0].quantity).toBe(3);
+    expect(result[0].quantitySource).toBe('typed');
+  });
+
+  it('keeps a heard quantity when the stepper cannot move', () => {
+    const items: LineItem[] = [
+      {
+        catalogItemId: 'a',
+        name: 'Item',
+        quantity: 1,
+        unitPriceCents: 1000,
+        quantitySource: 'heard',
+      },
+    ];
+    const result = updateQuantity(items, 0, -1);
+    expect(result[0].quantity).toBe(1);
+    expect(result[0].quantitySource).toBe('heard');
+    expect(setLineQuantity(items, 0, 1)).toBe(items);
+    expect(setLineQuantity(items, 0, 2)[0]!.quantitySource).toBe('typed');
   });
 
   it('does not decrease quantity below 1', () => {
@@ -358,6 +378,24 @@ describe('adhoc / unknown prices', () => {
     const parsed = parseLineItems(json);
     expect(parsed[0]!.priceSource).toBe('computed');
     expect(parsed[1]!.priceSource).toBe('unknown');
+    expect(parsed[0]!.quantitySource).toBeUndefined();
+  });
+
+  it('round-trips heard, typed, and defaulted quantities and drops a price label', () => {
+    const parsed = parseLineItems(
+      JSON.stringify([
+        { name: 'Faucet', quantity: 3, unitPriceCents: 8500, quantitySource: 'heard' },
+        { name: 'Labor', quantity: 1, unitPriceCents: 7500, quantitySource: 'defaulted' },
+        { name: 'Cable', quantity: 2, unitPriceCents: 3000, quantitySource: 'typed' },
+        { name: 'Old', quantity: 1, unitPriceCents: 100, quantitySource: 'spoken' },
+      ]),
+    );
+    expect(parsed.map((line) => line.quantitySource)).toEqual([
+      'heard',
+      'defaulted',
+      'typed',
+      undefined,
+    ]);
     expect(parseLineItems(JSON.stringify([{ name: 'X', quantity: 1, unitPriceCents: 1, priceSource: 'guessed' }]))[0]!.priceSource).toBeUndefined();
   });
 
@@ -565,6 +603,7 @@ describe('addFreeTextLine', () => {
       unit: 'each',
       unitPriceCents: 3000,
       priceSource: 'known',
+      quantitySource: 'typed',
       clientId,
     });
     expect(lineTotalCents(next[0]!)).toBe(6000);
@@ -580,7 +619,9 @@ describe('addFreeTextLine', () => {
       unit: 'hour',
       unitPriceCents: null,
       priceSource: 'unknown',
+      quantitySource: 'typed',
     });
+    expect(addFreeTextLine([], { name: 'Cable' })[0]!.quantitySource).toBe('defaulted');
     expect(lineTotalCents(blank[0]!)).toBe(0);
   });
 

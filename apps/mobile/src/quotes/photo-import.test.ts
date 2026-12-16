@@ -87,6 +87,7 @@ describe('importedPhotoLine / importLineFromPhoto', () => {
       quantity: 1,
       unitPriceCents: null,
       priceSource: 'unknown',
+      quantitySource: 'defaulted',
       clientId: LINE,
     });
     expect(line).not.toHaveProperty('unit');

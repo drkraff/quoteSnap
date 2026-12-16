@@ -1,0 +1,57 @@
+appId: com.quotesnap.app
+---
+- launchApp:
+    clearState: false
+- repeat:
+    times: 4
+    while:
+      notVisible:
+        id: quotes-record
+    commands:
+      - tapOn:
+          text: "Close app"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: quotes-record
+          timeout: 15000
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: quotes-record
+    timeout: 180000
+- tapOn:
+    id: quotes-record
+- extendedWaitUntil:
+    visible:
+      id: voice-mic
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Tap to stop"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "00:0[2-9]|[0-9]{2}:[1-9][0-9]|[0-9][1-9]:[0-9]{2}"
+    timeout: 20000
+- tapOn:
+    id: voice-mic
+- extendedWaitUntil:
+    visible:
+      id: building-quote
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: building-quote
+    timeout: 45000
+- scrollUntilVisible:
+    element: ".*Labor.*"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 50
+    centerElement: true
+- extendedWaitUntil:
+    visible: ".*Labor.*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*\\$100\\.00"
+    timeout: 10000
+- takeScreenshot: voice-sample-quote

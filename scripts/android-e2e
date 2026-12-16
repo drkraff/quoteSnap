@@ -11,6 +11,7 @@ ASSUME_EMULATOR=0
 SKIP_BUILD=0
 BUILD_ONLY=0
 BACKGROUND_PROOF=0
+VOICE_SAMPLE=0
 STARTED_EMULATOR=0
 MOCK_PID=""
 METRO_PID=""
@@ -22,8 +23,9 @@ for arg in "$@"; do
     --skip-build) SKIP_BUILD=1 ;;
     --build-only) BUILD_ONLY=1 ;;
     --background-proof) BACKGROUND_PROOF=1 ;;
+    --voice-sample) VOICE_SAMPLE=1 ;;
     -h|--help)
-      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build] [--build-only] [--background-proof]"
+      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build] [--build-only] [--background-proof] [--voice-sample]"
       exit 0
       ;;
     *)
@@ -35,8 +37,13 @@ done
 
 mkdir -p "$ARTIFACTS"
 export ANDROID_E2E_AUDIO_DIR="$ARTIFACTS/audio"
+export ANDROID_E2E_QUOTE_PATH="$ARTIFACTS/quote.txt"
 export EXPO_NO_TELEMETRY=1
 export CI="${CI:-1}"
+if [[ "$VOICE_SAMPLE" == 1 ]]; then
+  export ANDROID_E2E_VOICE_SAMPLE=1
+  export EXPO_PUBLIC_E2E_VOICE_SAMPLE=1
+fi
 
 cleanup() {
   local status=$?
@@ -52,6 +59,9 @@ cleanup() {
   if [[ -d /opt/cursor/artifacts ]]; then
     mkdir -p /opt/cursor/artifacts/android-e2e
     find "$ARTIFACTS" -name '*.png' -exec cp -f {} /opt/cursor/artifacts/android-e2e/ \; || true
+    if [[ -f "$ARTIFACTS/quote.txt" ]]; then
+      cp -f "$ARTIFACTS/quote.txt" /opt/cursor/artifacts/android-e2e/ || true
+    fi
   fi
   exit "$status"
 }
@@ -447,6 +457,21 @@ ensure_maestro() {
   export PATH="$PATH:$HOME/.maestro/bin"
 }
 
+install_voice_sample() {
+  local src="$ROOT/e2e/android/fixtures/sample-quote.wav"
+  local expect got b64
+  expect="$(wc -c < "$src" | tr -d ' ')"
+  b64="$(base64 -w0 "$src")"
+  adb shell run-as com.quotesnap.app mkdir -p files
+  adb shell "run-as com.quotesnap.app sh -c \"printf '%s' '$b64' | base64 -d > files/vela-voice-sample.wav\""
+  got="$(adb shell run-as com.quotesnap.app wc -c files/vela-voice-sample.wav | tr -d '\r' | awk '{print $1}')"
+  if [[ "$got" != "$expect" ]]; then
+    echo "Voice sample was not copied into the app files dir (got ${got:-missing}, expected $expect)." >&2
+    exit 1
+  fi
+  echo "Voice sample is in the app files dir ($got bytes)."
+}
+
 run_maestro() {
   ensure_maestro
   quiet_system_dialogs
@@ -456,18 +481,45 @@ run_maestro() {
   export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}"
   # The workflow retries a truncated emulator zip only when Maestro never started.
   touch "$ARTIFACTS/maestro-started"
-  set +e
-  maestro test --test-output-dir "$out" \
-    "$ROOT/e2e/android/flows/01-signup.yaml" \
-    "$ROOT/e2e/android/flows/02-voice-quote.yaml" \
-    "$ROOT/e2e/android/flows/03-login.yaml"
-  local code=$?
-  set -e
+  local code=0
+  if [[ "$VOICE_SAMPLE" == 1 ]]; then
+    set +e
+    maestro test --test-output-dir "$out" \
+      "$ROOT/e2e/android/flows/01-signup.yaml"
+    code=$?
+    set -e
+    if [[ "$code" == 0 ]]; then
+      install_voice_sample
+      set +e
+      maestro test --test-output-dir "$out" \
+        "$ROOT/e2e/android/flows/04-voice-sample.yaml"
+      code=$?
+      set -e
+    fi
+  else
+    set +e
+    maestro test --test-output-dir "$out" \
+      "$ROOT/e2e/android/flows/01-signup.yaml" \
+      "$ROOT/e2e/android/flows/02-voice-quote.yaml" \
+      "$ROOT/e2e/android/flows/03-login.yaml"
+    code=$?
+    set -e
+  fi
   adb logcat -d -t 500 >"$ARTIFACTS/logcat.txt" || true
   find "$out" -name '*.png' -exec cp -f {} "$ARTIFACTS/" \;
   if [[ "$code" != 0 ]]; then
     echo "Maestro failed. Screenshots and logcat are in $ARTIFACTS" >&2
     exit "$code"
+  fi
+  if [[ "$VOICE_SAMPLE" == 1 ]]; then
+    if [[ ! -s "$ARTIFACTS/quote.txt" ]]; then
+      echo "Voice sample quote text is missing: $ARTIFACTS/quote.txt" >&2
+      exit 1
+    fi
+    if ! find "$ARTIFACTS" -name 'voice-sample-quote.png' | grep -q .; then
+      echo "Voice sample screenshot is missing from $ARTIFACTS" >&2
+      exit 1
+    fi
   fi
   echo "Screenshots: $ARTIFACTS"
   if [[ "$BACKGROUND_PROOF" == 1 ]]; then

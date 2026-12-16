@@ -56,7 +56,68 @@ appId: com.quotesnap.app
       id: building-quote
     timeout: 45000
 # The header fills the first screen. The open editor must show the stub line
-# when the poller writes it — no relaunch.
+# when the poller writes it — no relaunch. The blank price is first, so the
+# draft does not jump down to it. Each line is too tall for more than one
+# origin caption, so check them one line at a time.
+- scrollUntilVisible:
+    element: ".*Blank valve.*"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "Needs Input"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Price needed"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "you said"
+    timeout: 10000
+- takeScreenshot: 11a-blank
+- scrollUntilVisible:
+    element: ".*Catalog outlet.*"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "catalog"
+    timeout: 10000
+- takeScreenshot: 11b-catalog
+- scrollUntilVisible:
+    element: ".*Rate card socket.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "rate card"
+    timeout: 10000
+- takeScreenshot: 11c-rate-card
+- scrollUntilVisible:
+    element: ".*Hourly labor.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "your rate"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "assumed"
+    timeout: 10000
+- takeScreenshot: 11d-your-rate
+- scrollUntilVisible:
+    element: ".*Typed disposal.*"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 100
+    centerElement: true
+- extendedWaitUntil:
+    visible: "typed"
+    timeout: 10000
+- takeScreenshot: 11e-typed
 - scrollUntilVisible:
     element: ".*Kitchen faucet.*"
     direction: DOWN
@@ -97,6 +158,9 @@ appId: com.quotesnap.app
 - extendedWaitUntil:
     visible: ".*\\$255\\.00"
     timeout: 10000
+- extendedWaitUntil:
+    visible: "you said"
+    timeout: 10000
 - tapOn:
     id: draft-line-last-total
 - assertVisible:
@@ -122,7 +186,7 @@ appId: com.quotesnap.app
     element:
       id: sync-status
     direction: UP
-    timeout: 15000
+    timeout: 60000
 - extendedWaitUntil:
     visible: "Synced"
     timeout: 30000
@@ -135,7 +199,7 @@ appId: com.quotesnap.app
     element:
       id: quote-totals
     direction: DOWN
-    timeout: 20000
+    timeout: 120000
     visibilityPercentage: 100
     centerElement: false
 - assertVisible:

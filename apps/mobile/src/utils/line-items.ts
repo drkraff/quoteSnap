@@ -12,6 +12,7 @@ import {
 import { normalizePrivateNote } from '../quotes/private-notes';
 import { parseRoomId } from '../quotes/rooms';
 import { formatMoneyCents as formatCurrencyCents, type CurrencyCode } from '../money/currency';
+import { parseQuantitySource, type QuantitySource } from './quantity-source';
 import { parsePriceSource, typedPriceSource, type PriceSource } from './price-source';
 
 export interface LineItem {
@@ -25,6 +26,7 @@ export interface LineItem {
   privateNote?: string | null;
   /** Snapshot provenance: spoken | catalog | learned | computed | unknown | known. */
   priceSource?: PriceSource;
+  quantitySource?: QuantitySource;
   /** Spoken/typed material cost (cents). Input to cost × markup — not a sell price. */
   materialCostCents?: number | null;
   /** Shared UUID for a thin base+alternate pair. */
@@ -102,6 +104,10 @@ function coerceLineItem(value: unknown): LineItem {
   if (priceSource) {
     line.priceSource = priceSource;
   }
+  const quantitySource = parseQuantitySource(raw.quantitySource);
+  if (quantitySource) {
+    line.quantitySource = quantitySource;
+  }
   const materialCost = raw.materialCostCents;
   if (Number.isInteger(materialCost) && (materialCost as number) > 0) {
     line.materialCostCents = materialCost as number;
@@ -144,6 +150,7 @@ export function addItem(
     quantity: 1,
     unitPriceCents: catalogItem.unitPriceCents,
     priceSource: 'catalog',
+    quantitySource: 'defaulted',
     ...(catalogItem.unit ? { unit: catalogItem.unit } : {}),
   };
   const parsedRoom = parseRoomId(roomId);
@@ -214,6 +221,9 @@ export function addAlternate(
   if (alternate.priceSource) {
     altLine.priceSource = alternate.priceSource;
   }
+  if (base.quantitySource) {
+    altLine.quantitySource = base.quantitySource;
+  }
   if (base.roomId) {
     altLine.roomId = base.roomId;
   }
@@ -246,15 +256,16 @@ export function updateQuantity(
   index: number,
   delta: number,
 ): LineItem[] {
-  return items.map((item, i) =>
-    i === index
-      ? {
-          ...item,
-          quantity: nextLineQuantity(item.quantity, delta),
-          confidence: undefined,
-        }
-      : item,
-  );
+  return items.map((item, i) => {
+    if (i !== index) return item;
+    const quantity = nextLineQuantity(item.quantity, delta);
+    return {
+      ...item,
+      quantity,
+      ...(quantity === item.quantity ? {} : { quantitySource: 'typed' as const }),
+      confidence: undefined,
+    };
+  });
 }
 
 export function updatePrice(
@@ -357,7 +368,9 @@ export function setLineQuantity(
   const current = items[index];
   if (!current || current.quantity === scaled) return items;
   return items.map((item, i) =>
-    i === index ? { ...item, quantity: scaled, confidence: undefined } : item,
+    i === index
+      ? { ...item, quantity: scaled, quantitySource: 'typed', confidence: undefined }
+      : item,
   );
 }
 
@@ -400,6 +413,7 @@ export function addFreeTextLine(
     quantity: parsedQty ?? 1,
     unitPriceCents,
     priceSource: unitPriceCents == null ? 'unknown' : 'known',
+    quantitySource: parsedQty != null ? 'typed' : 'defaulted',
   };
   const unit = input.unit ? parseCatalogUnit(input.unit) : null;
   if (unit) line.unit = unit;

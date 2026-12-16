@@ -1,4 +1,5 @@
 import {
+  E2E_VOICE_SAMPLE_NAME,
   MIC_CONTINUE_LABEL,
   MIC_FINISH_LABEL,
   MIC_STOPPED_BODY,
@@ -6,9 +7,12 @@ import {
   VOICE_UPLOAD_RETRY_LABEL,
   decideTake,
   durationSecondsFromMillis,
+  e2eVoiceSampleEnabled,
   memoSeconds,
   parseVoiceAutoStart,
+  persistedVoiceUri,
   savedHoldUri,
+  selectPersistedVoiceUri,
   shouldAutoStartVoiceRecording,
   shouldClearVoiceCheckpointOnLeave,
   voiceAfterStopHref,
@@ -74,6 +78,63 @@ describe('savedHoldUri', () => {
     expect(savedHoldUri({ checkpoint: hold, quoteStatus: 'ai_processing', uploadQueued: false })).toBeNull();
     expect(savedHoldUri({ checkpoint: hold, quoteStatus: null, uploadQueued: true })).toBeNull();
     expect(savedHoldUri({ checkpoint: null, quoteStatus: null, uploadQueued: false })).toBeNull();
+  });
+});
+
+describe('e2eVoiceSampleEnabled', () => {
+  it('is on only for the emulator flag value', () => {
+    expect(e2eVoiceSampleEnabled('1')).toBe(true);
+    expect(e2eVoiceSampleEnabled(undefined)).toBe(false);
+    expect(e2eVoiceSampleEnabled('')).toBe(false);
+    expect(e2eVoiceSampleEnabled('true')).toBe(false);
+  });
+});
+
+describe('persistedVoiceUri', () => {
+  it('keeps the mic take unless sample mode is on and a sample uri is set', () => {
+    const mic = 'file:///cache/recording.m4a';
+    const sample = `file:///files/${E2E_VOICE_SAMPLE_NAME}`;
+    expect(persistedVoiceUri({ sampleMode: false, sampleUri: sample, recordingUri: mic })).toBe(mic);
+    expect(persistedVoiceUri({ sampleMode: true, sampleUri: null, recordingUri: mic })).toBe(mic);
+    expect(persistedVoiceUri({ sampleMode: true, sampleUri: sample, recordingUri: mic })).toBe(sample);
+  });
+});
+
+describe('selectPersistedVoiceUri', () => {
+  const mic = 'file:///cache/recording.m4a';
+  const sample = `file:///files/${E2E_VOICE_SAMPLE_NAME}`;
+
+  it('uploads the mic take when the e2e flag is off even if the sample file exists', async () => {
+    const readSampleUri = jest.fn(async () => sample);
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      sampleFlag: undefined,
+      readSampleUri,
+    })).resolves.toBe(mic);
+    expect(readSampleUri).not.toHaveBeenCalled();
+  });
+
+  it('uses the sample file only when the e2e flag is on and the lookup finds it', async () => {
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      sampleFlag: '1',
+      readSampleUri: async () => sample,
+    })).resolves.toBe(sample);
+  });
+
+  it('keeps the mic take when the sample file is missing or the lookup throws', async () => {
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      sampleFlag: '1',
+      readSampleUri: async () => null,
+    })).resolves.toBe(mic);
+    await expect(selectPersistedVoiceUri({
+      recordingUri: mic,
+      sampleFlag: '1',
+      readSampleUri: async () => {
+        throw new Error('unreadable');
+      },
+    })).resolves.toBe(mic);
   });
 });
 

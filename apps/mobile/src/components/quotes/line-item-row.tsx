@@ -16,7 +16,8 @@ import {
   lineTotalCents,
   parseLineQuantityInput,
 } from '../../utils/line-items';
-import { draftPriceFlag, draftPriceSourceTag } from '../../utils/price-source';
+import { quantityOriginLabel } from '../../utils/quantity-source';
+import { draftPriceFlag, priceOriginLabel } from '../../utils/price-source';
 
 interface LineItemRowProps {
   name: string;
@@ -30,6 +31,7 @@ interface LineItemRowProps {
   onDelete: () => void;
   confidence?: 'review' | 'needs_input';
   priceSource?: string | null;
+  quantitySource?: string | null;
   /** Set on the last line so UI tests can prove it is not covered. */
   testID?: string;
 }
@@ -48,6 +50,7 @@ export function LineItemRow({
   onDelete,
   confidence,
   priceSource,
+  quantitySource,
   testID,
 }: LineItemRowProps): JSX.Element {
   const locale = useContractorLocale();
@@ -58,7 +61,8 @@ export function LineItemRow({
   const totalCents = lineTotalCents({ quantity, unitPriceCents });
   const mathLabel = formatQtyTimesUnitPrice(quantity, unitPriceCents, unit, currency);
   const flag = draftPriceFlag(priceSource, unitPriceCents);
-  const sourceTag = draftPriceSourceTag(flag);
+  const priceTag = priceOriginLabel(priceSource, unitPriceCents);
+  const quantityTag = quantityOriginLabel(quantitySource);
   const unknownFlag = flag === 'unknown';
 
   function begin(field: EditField, value: string): void {
@@ -117,7 +121,7 @@ export function LineItemRow({
       <QuoteLineLayout
         testID={testID}
         style={tierBorderStyle}
-        accessibilityLabel={`${name}. ${sourceTag ?? 'price set'}. ${mathLabel}. ${UNIT_PRICE_LABEL} ${formatUnitPriceLabel(unitPriceCents, currency)}. ${LINE_TOTAL_LABEL} ${priceUnknown ? 'not set' : formatMoneyCents(totalCents, currency)}`}
+        accessibilityLabel={`${name}. quantity ${quantityTag ?? 'set'}. ${priceTag ?? (priceUnknown ? 'price needed' : 'price set')}. ${mathLabel}. ${UNIT_PRICE_LABEL} ${formatUnitPriceLabel(unitPriceCents, currency)}. ${LINE_TOTAL_LABEL} ${priceUnknown ? 'not set' : formatMoneyCents(totalCents, currency)}`}
         leading={
           <View>
         <View style={styles.nameRow}>
@@ -143,11 +147,6 @@ export function LineItemRow({
                 <Text style={styles.name}>{name}</Text>
               </Pressable>
             )}
-            {sourceTag ? (
-              <View style={styles.sourceTag} accessibilityLabel={sourceTag}>
-                <Text style={styles.sourceTagText}>{sourceTag}</Text>
-              </View>
-            ) : null}
           </View>
           <Pressable
             style={styles.removeButton}
@@ -188,6 +187,7 @@ export function LineItemRow({
                 <Text style={styles.valueText}>{String(quantity)}</Text>
               </Pressable>
             )}
+            {quantityTag ? <Text style={styles.origin}>{quantityTag}</Text> : null}
           </View>
 
           <View style={styles.column}>
@@ -227,6 +227,7 @@ export function LineItemRow({
                 </Text>
               </Pressable>
             )}
+            {priceTag ? <Text style={styles.origin}>{priceTag}</Text> : null}
           </View>
         </View>
 
@@ -273,14 +274,7 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: 'center',
   },
-  sourceTag: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: colors.dominant,
-  },
-  sourceTagText: {
+  origin: {
     fontSize: 12,
     lineHeight: 16,
     color: colors.mutedText,
