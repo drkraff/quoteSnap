@@ -77,3 +77,4 @@ Say what changed, why, and how you tested it. A behavior change needs a test. Mo
 | Rule | What enforces it |
 | --- | --- |
 | A null or legacy price source is not a typed price. | `snapshotPriceSourceFromRow` returns null. `priceSourceWhenUnset` returns null when cents are above zero. Tests in `price-source.test.ts` and `quotes-payload.test.ts`. |
+| A missing source never renders a source caption. A blank price does not add “needs price”. Heard reads “you said”. Defaulted reads “assumed”. | `priceOriginLabel` and `quantityOriginLabel` map only real stored sources. Tests in `apps/mobile/src/utils/price-source.test.ts` and `line-origin.test.tsx`. |

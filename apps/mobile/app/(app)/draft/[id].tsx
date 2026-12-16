@@ -1702,6 +1702,7 @@ function DraftScreen(): JSX.Element {
                 unitPriceCents={item.unitPriceCents}
                 confidence={displayTier}
                 priceSource={item.priceSource}
+                quantitySource={item.quantitySource}
                 onNameCommit={(name) => { void handleNameCommit(index, name); }}
                 onQuantityCommit={(quantity) => { void handleQuantitySet(index, quantity); }}
                 onUnitPriceCommit={(cents) => { void handleUnitPriceCommit(index, cents); }}

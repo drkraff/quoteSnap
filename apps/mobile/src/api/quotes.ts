@@ -49,6 +49,7 @@ export interface QuoteLineItemResponse {
   privateNote?: string | null;
   /** Snapshot provenance from attach or contractor edit. */
   priceSource?: string | null;
+  quantitySource?: string | null;
   /** Shared UUID for a thin base+alternate pair. */
   optionGroupId?: string | null;
   /** base = in the quote total; alt = visible, excluded from total. */
@@ -128,6 +129,7 @@ export async function updateQuoteOnServer(
       unit?: string | null;
       privateNote?: string | null;
       priceSource?: string | null;
+      quantitySource?: string | null;
       optionGroupId?: string | null;
       optionRole?: string | null;
       roomId?: string | null;

@@ -3,6 +3,7 @@ import {
   draftPriceSourceLabel,
   draftPriceSourceTag,
   parsePriceSource,
+  priceOriginLabel,
   typedPriceSource,
 } from './price-source';
 
@@ -53,18 +54,44 @@ describe('draftPriceFlag', () => {
 });
 
 describe('draftPriceSourceTag', () => {
-  it('names spoken, computed, and blank prices in a short tag', () => {
+  it('names spoken and computed prices and leaves a blank price untagged', () => {
     expect(draftPriceSourceTag('spoken')).toBe('you said');
     expect(draftPriceSourceTag('computed')).toBe('your rate');
-    expect(draftPriceSourceTag('unknown')).toBe('needs price');
+    expect(draftPriceSourceTag('unknown')).toBeNull();
+    expect(draftPriceSourceTag(draftPriceFlag(undefined, null))).toBeNull();
+    expect(draftPriceSourceTag(draftPriceFlag('spoken', 0))).toBeNull();
   });
 
   it('leaves catalog, learned, and typed prices untagged', () => {
     expect(draftPriceSourceTag('known')).toBeNull();
     expect(draftPriceSourceTag(draftPriceFlag('catalog', 17500))).toBeNull();
     expect(draftPriceSourceTag(draftPriceFlag('learned', 5200))).toBeNull();
-    expect(draftPriceSourceTag(draftPriceFlag(undefined, null))).toBe('needs price');
-    expect(draftPriceSourceTag(draftPriceFlag('spoken', 0))).toBe('needs price');
+  });
+});
+
+describe('priceOriginLabel', () => {
+  it('names every real filled price source', () => {
+    expect(priceOriginLabel('spoken', 850)).toBe('you said');
+    expect(priceOriginLabel('computed', 7500)).toBe('your rate');
+    expect(priceOriginLabel('catalog', 17500)).toBe('catalog');
+    expect(priceOriginLabel('learned', 5200)).toBe('rate card');
+    expect(priceOriginLabel('known', 2500)).toBe('typed');
+  });
+
+  it('does not caption a blank price', () => {
+    expect(priceOriginLabel('unknown', null)).toBeNull();
+    expect(priceOriginLabel('unknown', 0)).toBeNull();
+    expect(priceOriginLabel('spoken', 0)).toBeNull();
+    expect(priceOriginLabel(undefined, null)).toBeNull();
+  });
+
+  it('does not caption a null or legacy source when the price is above zero', () => {
+    expect(priceOriginLabel(null, 1500)).toBeNull();
+    expect(priceOriginLabel(undefined, 1500)).toBeNull();
+    expect(priceOriginLabel('', 1500)).toBeNull();
+    expect(priceOriginLabel('unknown', 1500)).toBeNull();
+    expect(priceOriginLabel('guessed', 1500)).toBeNull();
+    expect(priceOriginLabel(null, 1500)).not.toBe('typed');
   });
 });
 
