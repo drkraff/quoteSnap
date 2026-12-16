@@ -35,15 +35,29 @@ import {
   voiceUploadEnqueueParams,
 } from '../../src/quotes/voice-upload-queue';
 import {
+  MIC_CONTINUE_LABEL,
+  MIC_FINISH_LABEL,
+  MIC_STOPPED_BODY,
   VOICE_UPLOAD_RETRY_BODY,
   VOICE_UPLOAD_RETRY_LABEL,
+  decideTake,
+  durationSecondsFromMillis,
+  isVoiceHoldPath,
+  memoSeconds,
+  savedHoldUri,
   shouldClearVoiceCheckpointOnLeave,
-  shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
   shouldAutoStartVoiceRecording,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
 } from '../../src/quotes/voice-recording-session';
+import {
+  concatVoiceM4a,
+  listenForMicCut,
+  startRecordingForeground,
+  stopRecordingForeground,
+  voiceFileDurationSeconds,
+} from '../../modules/recording-foreground';
 import {
   RESUME_KIND_VOICE,
   pendingVoiceUploadFromCheckpoint,
@@ -54,7 +68,7 @@ import {
   upsertResumeCheckpoint,
 } from '../../src/quotes/resume-checkpoint-store';
 
-type RecordingState = 'idle' | 'recording' | 'stopped';
+type RecordingState = 'idle' | 'recording' | 'held' | 'stopped';
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -72,6 +86,9 @@ export default function VoiceRecordScreen(): JSX.Element {
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [durationSeconds, setDurationSeconds] = useState(0);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const phaseRef = useRef<RecordingState>('idle');
+  const segmentsRef = useRef<string[]>([]);
+  const heldSecondsRef = useRef(0);
   const startLockRef = useRef(false);
   const autoStartAttemptedRef = useRef(false);
   const visitRef = useRef(0);
@@ -88,6 +105,11 @@ export default function VoiceRecordScreen(): JSX.Element {
     setPendingUpload(next);
   }, []);
 
+  const setPhase = useCallback((next: RecordingState) => {
+    phaseRef.current = next;
+    setRecordingState(next);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
@@ -96,39 +118,61 @@ export default function VoiceRecordScreen(): JSX.Element {
 
   useFocusEffect(
     useCallback(() => {
-      if (!recordingRef.current && !startLockRef.current) {
-        setRecordingState('idle');
+      if (!recordingRef.current && !startLockRef.current && segmentsRef.current.length === 0) {
+        setPhase('idle');
         setDurationSeconds(0);
       }
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
       let cancelled = false;
-      if (contractorId && reuseId) {
-        keepVoiceCheckpointRef.current = true;
+      if (contractorId) {
+        if (reuseId) keepVoiceCheckpointRef.current = true;
         void (async () => {
           try {
             const checkpoint = await loadResumeCheckpoint(contractorId);
-            const found = await findQuoteRecord(() =>
-              database.get<Quote>('quotes').find(reuseId),
-            );
-            const pending = pendingVoiceUploadFromCheckpoint({
-              checkpoint,
-              routeQuoteId: reuseId,
-              quoteStatus: found.ok ? found.record.status : null,
-            });
+            let quoteStatus: string | null = null;
+            let pending: { quoteId: string; filePath: string } | null = null;
+            if (reuseId) {
+              const found = await findQuoteRecord(() =>
+                database.get<Quote>('quotes').find(reuseId),
+              );
+              quoteStatus = found.ok ? found.record.status : null;
+              pending = pendingVoiceUploadFromCheckpoint({
+                checkpoint,
+                routeQuoteId: reuseId,
+                quoteStatus,
+              });
+            }
             if (cancelled) {
-              keepVoiceCheckpointRef.current = pending != null;
+              keepVoiceCheckpointRef.current = pending != null || segmentsRef.current.length > 0;
               return;
             }
             if (pending) {
               keepVoiceCheckpointRef.current = true;
               rememberPending(pending);
-              setRecordingState('stopped');
-            } else {
-              keepVoiceCheckpointRef.current = false;
+              setPhase('stopped');
+              return;
             }
+            const holdUri = savedHoldUri({
+              checkpoint,
+              quoteStatus,
+              uploadQueued: false,
+            });
+            if (holdUri && !recordingRef.current && phaseRef.current !== 'recording') {
+              const info = await FileSystem.getInfoAsync(holdUri);
+              if (!cancelled && info.exists && !info.isDirectory && !recordingRef.current) {
+                segmentsRef.current = [holdUri];
+                keepVoiceCheckpointRef.current = true;
+                const seconds = await voiceFileDurationSeconds(holdUri);
+                heldSecondsRef.current = seconds;
+                setDurationSeconds(seconds);
+                setPhase('held');
+                return;
+              }
+            }
+            if (reuseId) keepVoiceCheckpointRef.current = false;
           } catch {
-            keepVoiceCheckpointRef.current = true;
+            if (reuseId) keepVoiceCheckpointRef.current = true;
           }
         })();
       }
@@ -148,7 +192,10 @@ export default function VoiceRecordScreen(): JSX.Element {
             // Intentional leave — discard the in-progress cache take.
           });
         }
-        const keep = pendingUploadRef.current != null || keepVoiceCheckpointRef.current;
+        void stopRecordingForeground();
+        const keep = pendingUploadRef.current != null
+          || keepVoiceCheckpointRef.current
+          || segmentsRef.current.length > 0;
         if (
           contractorId
           && shouldClearVoiceCheckpointOnLeave(keep)
@@ -158,16 +205,27 @@ export default function VoiceRecordScreen(): JSX.Element {
           });
         }
       };
-    }, [rememberPending, reuseQuoteId]),
+    }, [rememberPending, reuseQuoteId, setPhase]),
   );
 
-  const handleStartRecording = useCallback(async () => {
+  const handleStartRecording = useCallback(async (continueHold = false) => {
     if (startLockRef.current || recordingRef.current) return;
+    if (!continueHold && phaseRef.current === 'held') return;
     const visit = visitRef.current;
     startLockRef.current = true;
+    if (!continueHold) {
+      segmentsRef.current = [];
+      heldSecondsRef.current = 0;
+      keepVoiceCheckpointRef.current = false;
+    } else {
+      keepVoiceCheckpointRef.current = true;
+    }
     try {
       const { granted } = await Audio.requestPermissionsAsync();
-      if (visit !== visitRef.current) return;
+      if (visit !== visitRef.current) {
+        startLockRef.current = false;
+        return;
+      }
       if (!granted) {
         startLockRef.current = false;
         Alert.alert(
@@ -184,7 +242,14 @@ export default function VoiceRecordScreen(): JSX.Element {
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
+        staysActiveInBackground: true,
       });
+      await startRecordingForeground();
+      if (visit !== visitRef.current) {
+        startLockRef.current = false;
+        await stopRecordingForeground();
+        return;
+      }
 
       const { recording } = await Audio.Recording.createAsync(
         Audio.RecordingOptionsPresets.HIGH_QUALITY,
@@ -195,34 +260,42 @@ export default function VoiceRecordScreen(): JSX.Element {
         await recording.stopAndUnloadAsync().catch(() => {
           // Left the screen before the take attached.
         });
+        await stopRecordingForeground();
         return;
       }
 
-      keepVoiceCheckpointRef.current = false;
       recordingRef.current = recording;
-      setRecordingState('recording');
-      setDurationSeconds(0);
+      setPhase('recording');
+      setDurationSeconds(heldSecondsRef.current);
 
       intervalRef.current = setInterval(() => {
-        setDurationSeconds((prev) => prev + 1);
-      }, 1000);
+        const live = recordingRef.current;
+        if (!live) return;
+        void live.getStatusAsync().then((status) => {
+          if (recordingRef.current !== live) return;
+          const segment = durationSecondsFromMillis(status.durationMillis ?? 0);
+          setDurationSeconds(memoSeconds(heldSecondsRef.current, segment));
+        }).catch(() => undefined);
+      }, 500);
 
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
+      const heldUri = segmentsRef.current.find((uri) => isVoiceHoldPath(uri)) ?? null;
       void upsertResumeCheckpoint({
         contractorId,
         kind: RESUME_KIND_VOICE,
         quoteId: reuseId || null,
-        audioUri: recording.getURI(),
+        audioUri: heldUri ?? recording.getURI(),
       }).catch(() => {
         // FAIL-07 must not block or Alert during a take.
       });
     } catch {
+      await stopRecordingForeground();
       if (visit !== visitRef.current) return;
       startLockRef.current = false;
       Alert.alert('Recording Error', 'Failed to start recording. Please try again.');
     }
-  }, [reuseQuoteId]);
+  }, [reuseQuoteId, setPhase]);
 
   useFocusEffect(
     useCallback(() => {
@@ -243,30 +316,51 @@ export default function VoiceRecordScreen(): JSX.Element {
     }, [handleStartRecording, reuseQuoteId, startParam]),
   );
 
-  const handleStopRecording = useCallback(async () => {
-    if (stoppingRef.current) return;
+  const finalizeLive = useCallback(async (): Promise<{ uri: string; seconds: number } | null> => {
     const recording = recordingRef.current;
-    if (!recording) return;
-    stoppingRef.current = true;
+    if (!recording) return null;
     recordingRef.current = null;
-    startLockRef.current = false;
-
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-
-    let persisted = false;
+    let seconds = 0;
+    try {
+      const status = await recording.getStatusAsync();
+      seconds = durationSecondsFromMillis(status.durationMillis ?? 0);
+    } catch {
+      seconds = 0;
+    }
+    let uri: string | null = null;
     try {
       await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
+      uri = recording.getURI();
+    } catch {
+      try {
+        uri = recording.getURI();
+      } catch {
+        uri = null;
+      }
+    }
+    await stopRecordingForeground();
+    if (!uri) return null;
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists || info.isDirectory || info.size <= 0) return null;
+    const dest = `${FileSystem.documentDirectory ?? ''}voice-hold-${Date.now()}.m4a`;
+    const existing = await FileSystem.getInfoAsync(dest);
+    if (existing.exists) await FileSystem.deleteAsync(dest, { idempotent: true });
+    await FileSystem.moveAsync({ from: uri, to: dest });
+    return { uri: dest, seconds };
+  }, []);
 
-      if (!uri) {
+  const commitTake = useCallback(async (sources: string[]) => {
+    const usable = sources.map((path) => path.trim()).filter((path) => path !== '');
+    let persisted = false;
+    try {
+      if (usable.length === 0) {
         throw new Error('No recording URI available');
       }
-
-      // VOICE-02: Move from cacheDirectory to documentDirectory immediately.
-      // FAIL-04: name the file after the quote id so Retry can find it later.
+      await stopRecordingForeground();
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       let newQuoteId = '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
@@ -302,15 +396,35 @@ export default function VoiceRecordScreen(): JSX.Element {
       }
 
       const dest = localVoiceAudioPath(newQuoteId, FileSystem.documentDirectory);
-      const existing = await FileSystem.getInfoAsync(dest);
-      if (existing.exists) {
-        await FileSystem.deleteAsync(dest, { idempotent: true });
+      if (usable.length === 1 && usable[0] === dest) {
+        persisted = true;
+      } else if (usable.length === 1) {
+        const existing = await FileSystem.getInfoAsync(dest);
+        if (existing.exists) {
+          await FileSystem.deleteAsync(dest, { idempotent: true });
+        }
+        await FileSystem.moveAsync({ from: usable[0], to: dest });
+        persisted = true;
+      } else {
+        const existing = await FileSystem.getInfoAsync(dest);
+        if (existing.exists) {
+          await FileSystem.deleteAsync(dest, { idempotent: true });
+        }
+        await concatVoiceM4a(usable, dest);
+        persisted = true;
+        for (const source of usable) {
+          if (source !== dest) {
+            await FileSystem.deleteAsync(source, { idempotent: true }).catch(() => {});
+          }
+        }
       }
-      await FileSystem.moveAsync({ from: uri, to: dest });
-      persisted = true;
+      segmentsRef.current = [];
+      heldSecondsRef.current = 0;
 
-      // Reset audio mode
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        staysActiveInBackground: false,
+      });
 
       // Point the checkpoint at the saved file until the queue row exists.
       try {
@@ -338,7 +452,7 @@ export default function VoiceRecordScreen(): JSX.Element {
       const href = voiceAfterStopHref({ queued, quoteId: newQuoteId });
       if (href == null || voiceEnqueueFailureUx(queued) === 'retry_on_screen') {
         rememberPending({ quoteId: newQuoteId, filePath: dest });
-        setRecordingState('stopped');
+        setPhase('stopped');
         return;
       }
 
@@ -349,7 +463,7 @@ export default function VoiceRecordScreen(): JSX.Element {
       }
 
       rememberPending(null);
-      setRecordingState('stopped');
+      setPhase('stopped');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       router.replace(href as any);
     } catch {
@@ -373,11 +487,89 @@ export default function VoiceRecordScreen(): JSX.Element {
       } else if (ux === 'save_alert') {
         Alert.alert('Recording Error', 'Failed to save recording. Please try again.');
       }
-      setRecordingState('idle');
+      if (!persisted && segmentsRef.current.length > 0) {
+        setPhase('held');
+        return;
+      }
+      setPhase('idle');
+    }
+  }, [rememberPending, reuseQuoteId, router, setPhase]);
+
+  const holdLiveTake = useCallback(async () => {
+    if (stoppingRef.current) return;
+    if (decideTake(phaseRef.current, { type: 'audio_focus', focus: 'loss' }).effect !== 'hold') {
+      return;
+    }
+    stoppingRef.current = true;
+    startLockRef.current = false;
+    try {
+      const saved = await finalizeLive();
+      if (!saved) {
+        setPhase(segmentsRef.current.length > 0 ? 'held' : 'idle');
+        return;
+      }
+      heldSecondsRef.current += saved.seconds;
+      const sources = [...segmentsRef.current, saved.uri];
+      segmentsRef.current = sources;
+      let holdUri = sources[0] ?? saved.uri;
+      if (sources.length > 1) {
+        const joined = `${FileSystem.documentDirectory ?? ''}voice-hold-${Date.now()}.m4a`;
+        try {
+          await concatVoiceM4a(sources, joined);
+          segmentsRef.current = [joined];
+          holdUri = joined;
+          for (const source of sources) {
+            if (source !== joined) {
+              await FileSystem.deleteAsync(source, { idempotent: true }).catch(() => {});
+            }
+          }
+        } catch {
+          holdUri = sources[0] ?? saved.uri;
+        }
+      }
+      setDurationSeconds(heldSecondsRef.current);
+      keepVoiceCheckpointRef.current = true;
+      const contractorId = useAuthStore.getState().contractor?.id ?? '';
+      await upsertResumeCheckpoint({
+        contractorId,
+        kind: RESUME_KIND_VOICE,
+        quoteId: parseReuseQuoteId(reuseQuoteId) || null,
+        audioUri: holdUri,
+      }).catch(() => {});
+      setPhase('held');
+    } catch {
+      setPhase(segmentsRef.current.length > 0 ? 'held' : 'idle');
     } finally {
       stoppingRef.current = false;
     }
-  }, [rememberPending, router, reuseQuoteId]);
+  }, [finalizeLive, reuseQuoteId, setPhase]);
+
+  const handleStopRecording = useCallback(async () => {
+    if (stoppingRef.current) return;
+    const decision = decideTake(phaseRef.current, { type: 'stop' });
+    if (decision.effect !== 'enqueue') return;
+    if (!recordingRef.current && segmentsRef.current.length === 0) return;
+    stoppingRef.current = true;
+    startLockRef.current = false;
+    try {
+      const sources = [...segmentsRef.current];
+      if (recordingRef.current) {
+        const saved = await finalizeLive();
+        if (saved) {
+          heldSecondsRef.current += saved.seconds;
+          sources.push(saved.uri);
+        }
+      }
+      segmentsRef.current = sources;
+      await commitTake(sources);
+    } catch {
+      if (segmentsRef.current.length > 0) setPhase('held');
+      else setPhase('idle');
+      Alert.alert('Recording Error', 'Failed to save recording. Please try again.');
+    } finally {
+      stoppingRef.current = false;
+    }
+  }, [commitTake, finalizeLive, setPhase]);
 
   const retryPendingUpload = useCallback(async () => {
     const pending = pendingUploadRef.current;
@@ -402,21 +594,49 @@ export default function VoiceRecordScreen(): JSX.Element {
   }, [rememberPending, router]);
 
   useEffect(() => {
+    return listenForMicCut((focus) => {
+      const decision = decideTake(phaseRef.current, { type: 'audio_focus', focus });
+      if (decision.effect === 'hold') void holdLiveTake();
+    });
+  }, [holdLiveTake]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (shouldPersistRecordingOnBackground(next, recordingRef.current != null)) {
-        void handleStopRecording();
-      }
+      const decision = decideTake(phaseRef.current, { type: 'app_state', state: next });
+      if (decision.effect !== 'keep_recording' || next !== 'active') return;
+      const live = recordingRef.current;
+      if (!live) return;
+      void live.getStatusAsync().then((status) => {
+        if (recordingRef.current !== live) return;
+        const segment = durationSecondsFromMillis(status.durationMillis ?? 0);
+        setDurationSeconds(memoSeconds(heldSecondsRef.current, segment));
+      }).catch(() => {});
     });
     return () => subscription.remove();
-  }, [handleStopRecording]);
+  }, []);
 
   const handleMicPress = useCallback(() => {
-    if (recordingState === 'idle') {
-      void handleStartRecording();
-    } else if (recordingState === 'recording') {
+    if (
+      recordingState === 'recording'
+      && decideTake('recording', { type: 'stop' }).effect === 'enqueue'
+    ) {
       void handleStopRecording();
+      return;
+    }
+    if (recordingState === 'idle') {
+      void handleStartRecording(false);
     }
   }, [recordingState, handleStartRecording, handleStopRecording]);
+
+  const handleContinue = useCallback(() => {
+    if (decideTake(phaseRef.current, { type: 'continue' }).effect !== 'record_next') return;
+    void handleStartRecording(true);
+  }, [handleStartRecording]);
+
+  const handleFinish = useCallback(() => {
+    if (decideTake(phaseRef.current, { type: 'finish' }).effect !== 'enqueue') return;
+    void handleStopRecording();
+  }, [handleStopRecording]);
 
   const isRecording = recordingState === 'recording';
 
@@ -454,41 +674,63 @@ export default function VoiceRecordScreen(): JSX.Element {
             </Pressable>
           </View>
         ) : null}
-        {/* Waveform — visible only during recording */}
         {isRecording && (
           <View style={styles.waveformContainer}>
             <RecordingWaveform isRecording={isRecording} />
           </View>
         )}
 
-        {/* Mic / Stop button */}
-        <Pressable
-          testID="voice-mic"
-          style={[
-            styles.micButton,
-            isRecording && styles.micButtonRecording,
-          ]}
-          onPress={handleMicPress}
-          accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
-          accessibilityRole="button"
-          disabled={pendingUpload != null}
-        >
-          <Ionicons
-            name={isRecording ? 'stop-outline' : 'mic-outline'}
-            size={32}
-            color={colors.text}
-          />
-        </Pressable>
+        {recordingState === 'held' ? (
+          <View style={styles.retryBlock}>
+            <Text style={styles.hint}>{MIC_STOPPED_BODY}</Text>
+            <Pressable
+              testID="voice-continue"
+              style={styles.retryButton}
+              onPress={handleContinue}
+              accessibilityRole="button"
+              accessibilityLabel={MIC_CONTINUE_LABEL}
+            >
+              <Text style={styles.retryButtonText}>{MIC_CONTINUE_LABEL}</Text>
+            </Pressable>
+            <Pressable
+              testID="voice-finish"
+              style={styles.retryButton}
+              onPress={handleFinish}
+              accessibilityRole="button"
+              accessibilityLabel={MIC_FINISH_LABEL}
+            >
+              <Text style={styles.retryButtonText}>{MIC_FINISH_LABEL}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            testID="voice-mic"
+            style={[
+              styles.micButton,
+              isRecording && styles.micButtonRecording,
+            ]}
+            onPress={handleMicPress}
+            accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
+            accessibilityRole="button"
+            disabled={pendingUpload != null}
+          >
+            <Ionicons
+              name={isRecording ? 'stop-outline' : 'mic-outline'}
+              size={32}
+              color={colors.text}
+            />
+          </Pressable>
+        )}
 
-        {/* Duration counter */}
-        <Text style={styles.duration}>
+        <Text testID="voice-duration" style={styles.duration}>
           {formatDuration(durationSeconds)}
         </Text>
 
-        {/* Hint text */}
-        <Text style={styles.hint}>
-          {isRecording ? 'Tap to stop' : 'Tap to record'}
-        </Text>
+        {recordingState === 'held' ? null : (
+          <Text style={styles.hint}>
+            {isRecording ? 'Tap to stop' : 'Tap to record'}
+          </Text>
+        )}
       </View>
     </SafeAreaView>
   );

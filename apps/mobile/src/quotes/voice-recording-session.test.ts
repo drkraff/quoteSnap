@@ -1,21 +1,79 @@
 import {
+  MIC_CONTINUE_LABEL,
+  MIC_FINISH_LABEL,
+  MIC_STOPPED_BODY,
   VOICE_UPLOAD_RETRY_BODY,
   VOICE_UPLOAD_RETRY_LABEL,
+  decideTake,
+  durationSecondsFromMillis,
+  memoSeconds,
   parseVoiceAutoStart,
+  savedHoldUri,
   shouldAutoStartVoiceRecording,
   shouldClearVoiceCheckpointOnLeave,
-  shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
 } from './voice-recording-session';
 
-describe('shouldPersistRecordingOnBackground', () => {
-  it('saves an in-progress take when the app is backgrounded', () => {
-    expect(shouldPersistRecordingOnBackground('background', true)).toBe(true);
-    expect(shouldPersistRecordingOnBackground('inactive', true)).toBe(false);
-    expect(shouldPersistRecordingOnBackground('background', false)).toBe(false);
-    expect(shouldPersistRecordingOnBackground('active', true)).toBe(false);
+describe('decideTake', () => {
+  it('keeps the memo running through home, lock, and the notification shade', () => {
+    for (const state of ['background', 'inactive', 'active']) {
+      expect(decideTake('recording', { type: 'app_state', state }).effect).toBe('keep_recording');
+    }
+    expect(decideTake('idle', { type: 'app_state', state: 'background' }).effect).toBe('none');
+    expect(decideTake('held', { type: 'app_state', state: 'background' }).effect).toBe('none');
+  });
+
+  it('holds the partial when the mic is taken and still lets him continue or finish', () => {
+    expect(decideTake('recording', { type: 'audio_focus', focus: 'loss' }).effect).toBe('hold');
+    expect(decideTake('recording', { type: 'audio_focus', focus: 'loss_transient' }).effect).toBe('hold');
+    expect(
+      decideTake('recording', { type: 'audio_focus', focus: 'loss_transient_can_duck' }).effect,
+    ).toBe('none');
+    expect(decideTake('held', { type: 'audio_focus', focus: 'loss' }).effect).toBe('none');
+    expect(decideTake('held', { type: 'continue' }).effect).toBe('record_next');
+    expect(decideTake('recording', { type: 'continue' }).effect).toBe('none');
+    expect(decideTake('held', { type: 'finish' }).effect).toBe('enqueue');
+    expect(decideTake('recording', { type: 'stop' }).effect).toBe('enqueue');
+    expect(decideTake('idle', { type: 'finish' }).effect).toBe('none');
+    expect(decideTake('stopped', { type: 'stop' }).effect).toBe('none');
+    expect(MIC_STOPPED_BODY.toLowerCase()).toContain('saved');
+    expect(MIC_CONTINUE_LABEL).toBe('Continue');
+    expect(MIC_FINISH_LABEL).toBe('Finish');
+  });
+});
+
+describe('memo duration', () => {
+  it('adds the saved part to the segment that is still recording', () => {
+    expect(durationSecondsFromMillis(1500)).toBe(1);
+    expect(durationSecondsFromMillis(0)).toBe(0);
+    expect(durationSecondsFromMillis(Number.NaN)).toBe(0);
+    expect(memoSeconds(10, 3)).toBe(13);
+    expect(memoSeconds(-1, Number.NaN)).toBe(0);
+  });
+});
+
+describe('savedHoldUri', () => {
+  const hold = {
+    kind: 'voice_recording',
+    audioUri: 'file:///docs/voice-hold-1.m4a',
+  };
+
+  it('reopens a saved partial and ignores a live cache file or a queued upload', () => {
+    expect(savedHoldUri({ checkpoint: hold, quoteStatus: null, uploadQueued: false })).toBe(
+      hold.audioUri,
+    );
+    expect(
+      savedHoldUri({
+        checkpoint: { kind: 'voice_recording', audioUri: 'file:///cache/Audio/recording-1.m4a' },
+        quoteStatus: null,
+        uploadQueued: false,
+      }),
+    ).toBeNull();
+    expect(savedHoldUri({ checkpoint: hold, quoteStatus: 'ai_processing', uploadQueued: false })).toBeNull();
+    expect(savedHoldUri({ checkpoint: hold, quoteStatus: null, uploadQueued: true })).toBeNull();
+    expect(savedHoldUri({ checkpoint: null, quoteStatus: null, uploadQueued: false })).toBeNull();
   });
 });
 
