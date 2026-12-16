@@ -763,6 +763,7 @@ export function createMockServer() {
 }
 
 async function runSelfTest(port) {
+  delete process.env.ANDROID_E2E_BACKGROUND_PROOF;
   const timed = Buffer.alloc(40);
   timed.write('mvhd', 4);
   timed[8] = 0;
