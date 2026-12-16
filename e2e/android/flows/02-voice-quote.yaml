@@ -66,13 +66,13 @@ appId: com.quotesnap.app
     visibilityPercentage: 100
     centerElement: true
 - extendedWaitUntil:
-    visible: "needs price"
-    timeout: 10000
-- extendedWaitUntil:
     visible: "Needs Input"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "heard"
+    visible: "Price needed"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "you said"
     timeout: 10000
 - takeScreenshot: 11a-blank
 - scrollUntilVisible:
@@ -105,7 +105,7 @@ appId: com.quotesnap.app
     visible: "your rate"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "defaulted"
+    visible: "assumed"
     timeout: 10000
 - takeScreenshot: 11d-your-rate
 - scrollUntilVisible:

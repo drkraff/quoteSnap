@@ -16,9 +16,10 @@ describe('parseQuantitySource', () => {
 
 describe('quantityOriginLabel', () => {
   it('names each quantity source and hides a missing one', () => {
-    expect(quantityOriginLabel('heard')).toBe('heard');
+    expect(quantityOriginLabel('heard')).toBe('you said');
     expect(quantityOriginLabel('typed')).toBe('typed');
-    expect(quantityOriginLabel('defaulted')).toBe('defaulted');
+    expect(quantityOriginLabel('defaulted')).toBe('assumed');
+    expect(quantityOriginLabel(null)).toBeNull();
     expect(quantityOriginLabel(undefined)).toBeNull();
     expect(quantityOriginLabel('spoken')).toBeNull();
   });

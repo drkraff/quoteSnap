@@ -9,15 +9,13 @@ export function parseQuantitySource(value: unknown): QuantitySource | undefined 
     : undefined;
 }
 
+const QUANTITY_ORIGIN_CAPTIONS: Partial<Record<QuantitySource, string>> = {
+  heard: 'you said',
+  typed: 'typed',
+  defaulted: 'assumed',
+};
+
 export function quantityOriginLabel(source: string | null | undefined): string | null {
-  switch (source) {
-    case 'heard':
-      return 'heard';
-    case 'typed':
-      return 'typed';
-    case 'defaulted':
-      return 'defaulted';
-    default:
-      return null;
-  }
+  if (source == null) return null;
+  return QUANTITY_ORIGIN_CAPTIONS[source as QuantitySource] ?? null;
 }

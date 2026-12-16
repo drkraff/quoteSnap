@@ -1,6 +1,6 @@
 # Android emulator proof
 
-Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the Kitchen faucet line total and Kitchen room, syncs, and opens the PDF share sheet. The stub draft also shows catalog, rate card, typed, and blank prices, plus heard and typed quantities. The faucet stays the last line. Each step saves a screenshot.
+Headless Android run for the Vela mobile app (`apps/mobile`, Expo 52, React Native 0.76.5). It signs up, logs in, records a voice quote against a stub, checks the Kitchen faucet line total and Kitchen room, syncs, and opens the PDF share sheet. The stub draft also shows catalog, rate card, typed, and blank prices, plus you-said and typed quantities. The faucet stays the last line. Each step saves a screenshot.
 
 Ordinary CI (`.github/workflows/ci.yml`) does not run this. UI-touching pull requests still attach the screenshots.
 

@@ -121,7 +121,7 @@ export function LineItemRow({
       <QuoteLineLayout
         testID={testID}
         style={tierBorderStyle}
-        accessibilityLabel={`${name}. quantity ${quantityTag ?? 'set'}. ${priceTag ?? 'price set'}. ${mathLabel}. ${UNIT_PRICE_LABEL} ${formatUnitPriceLabel(unitPriceCents, currency)}. ${LINE_TOTAL_LABEL} ${priceUnknown ? 'not set' : formatMoneyCents(totalCents, currency)}`}
+        accessibilityLabel={`${name}. quantity ${quantityTag ?? 'set'}. ${priceTag ?? (priceUnknown ? 'price needed' : 'price set')}. ${mathLabel}. ${UNIT_PRICE_LABEL} ${formatUnitPriceLabel(unitPriceCents, currency)}. ${LINE_TOTAL_LABEL} ${priceUnknown ? 'not set' : formatMoneyCents(totalCents, currency)}`}
         leading={
           <View>
         <View style={styles.nameRow}>
