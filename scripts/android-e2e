@@ -10,6 +10,7 @@ ARTIFACTS="${ANDROID_E2E_ARTIFACTS:-$ROOT/artifacts/android-e2e}"
 ASSUME_EMULATOR=0
 SKIP_BUILD=0
 BUILD_ONLY=0
+BACKGROUND_PROOF=0
 STARTED_EMULATOR=0
 MOCK_PID=""
 METRO_PID=""
@@ -20,8 +21,9 @@ for arg in "$@"; do
     --assume-emulator) ASSUME_EMULATOR=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
     --build-only) BUILD_ONLY=1 ;;
+    --background-proof) BACKGROUND_PROOF=1 ;;
     -h|--help)
-      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build] [--build-only]"
+      echo "Usage: npm run android:e2e -- [--assume-emulator] [--skip-build] [--build-only] [--background-proof]"
       exit 0
       ;;
     *)
@@ -44,7 +46,7 @@ cleanup() {
   if [[ -n "$MOCK_PID" ]]; then
     kill "$MOCK_PID" >/dev/null 2>&1 || true
   fi
-  if [[ "$STARTED_EMULATOR" == 1 ]]; then
+  if [[ "$STARTED_EMULATOR" == 1 && "${ANDROID_E2E_KEEP_EMULATOR:-}" != 1 ]]; then
     adb emu kill >/dev/null 2>&1 || true
   fi
   if [[ -d /opt/cursor/artifacts ]]; then
@@ -130,7 +132,13 @@ ensure_path() {
 # 10.0.2.2, so Metro and the mock are unreachable until AndroidWifi is joined.
 ensure_host_route() {
   adb root >/dev/null 2>&1 || true
-  adb wait-for-device >/dev/null 2>&1 || true
+  local i
+  for i in $(seq 1 90); do
+    if adb shell echo ok >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
   adb shell cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true
   # API 34 virtio Wi-Fi can come up DORMANT, so the guest has an address and
   # still no usable IPv4 route. eth0 is the classic user-mode NAT. Installing
@@ -139,8 +147,12 @@ ensure_host_route() {
   adb shell ip addr add 10.0.2.15/24 dev eth0 >/dev/null 2>&1 || true
   adb shell ip route add 10.0.2.0/24 dev eth0 table wlan0 >/dev/null 2>&1 || true
   adb shell ip route add default via 10.0.2.2 dev eth0 table wlan0 >/dev/null 2>&1 || true
-  local i
-  for i in $(seq 1 20); do
+  adb shell ip route replace 10.0.2.0/24 dev eth0 table 100 >/dev/null 2>&1 || true
+  adb shell ip route replace default via 10.0.2.2 dev eth0 table 100 >/dev/null 2>&1 || true
+  adb shell ip route replace 10.0.2.0/24 dev eth0 table legacy_network >/dev/null 2>&1 || true
+  adb shell ip route replace default via 10.0.2.2 dev eth0 table legacy_network >/dev/null 2>&1 || true
+  adb shell ip rule add pref 50 from all lookup 100 >/dev/null 2>&1 || true
+  for i in $(seq 1 60); do
     if adb shell ping -c 1 -W 2 10.0.2.2 >/dev/null 2>&1; then
       return 0
     fi
@@ -194,9 +206,22 @@ launch_qemu() {
   local accel="$1"
   echo "Booting headless emulator $AVD_NAME (accel=$accel)"
   # Audio stays on so the voice screen can open a microphone.
+  # Emulator 37 refuses -accel off unless TCG is opted in.
+  if [[ "$accel" == "off" ]]; then
+    export ANDROID_I_WANT_MY_TCG=yes
+  fi
+  local pulse_runtime=""
+  pulse_runtime="$(readlink -f "$HOME/.config/pulse/"*-runtime 2>/dev/null || true)"
+  if [[ -S "${pulse_runtime}/native" ]]; then
+    export PULSE_SERVER="unix:${pulse_runtime}/native"
+  fi
+  local gpu="swiftshader_indirect"
+  if [[ "$accel" == "off" ]]; then
+    gpu="software"
+  fi
   nohup "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" \
     -no-window -no-snapshot -no-boot-anim -no-metrics \
-    -gpu swiftshader_indirect -accel "$accel" \
+    -gpu "$gpu" -accel "$accel" \
     -memory 1536 -cores 2 \
     >"$ARTIFACTS/emulator.log" 2>&1 &
   STARTED_EMULATOR=1
@@ -284,7 +309,7 @@ runner and does not run on normal CI.
 EOF
   fi
   launch_qemu off
-  if ! wait_for_boot 600; then
+  if ! wait_for_boot 900; then
     echo "Emulator did not finish booting. See $ARTIFACTS/emulator.log" >&2
     exit 1
   fi
@@ -405,6 +430,7 @@ install_and_metro() {
   adb install -r "$apk"
   adb reverse tcp:8081 tcp:8081 || true
   adb shell pm grant com.quotesnap.app android.permission.RECORD_AUDIO || true
+  adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
   cd "$ROOT/apps/mobile"
   npx expo start --port 8081 --non-interactive >"$ARTIFACTS/metro.log" 2>&1 &
   METRO_PID=$!
@@ -444,6 +470,9 @@ run_maestro() {
     exit "$code"
   fi
   echo "Screenshots: $ARTIFACTS"
+  if [[ "$BACKGROUND_PROOF" == 1 ]]; then
+    bash "$ROOT/scripts/android-recording-background-proof.sh"
+  fi
 }
 
 ensure_sdk

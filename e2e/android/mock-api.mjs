@@ -190,6 +190,27 @@ function send(res, status, body) {
   res.end(payload);
 }
 
+function mpeg4DurationSeconds(buffer) {
+  const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const at = bytes.indexOf(Buffer.from('mvhd'));
+  if (at < 0) return null;
+  const version = bytes[at + 4];
+  if (version === 0 && at + 23 < bytes.length) {
+    const timescale = bytes.readUInt32BE(at + 16);
+    const duration = bytes.readUInt32BE(at + 20);
+    if (!timescale) return null;
+    return duration / timescale;
+  }
+  if (version === 1 && at + 35 < bytes.length) {
+    const timescale = bytes.readUInt32BE(at + 24);
+    const hi = bytes.readUInt32BE(at + 28);
+    const lo = bytes.readUInt32BE(at + 32);
+    if (!timescale) return null;
+    return (hi * 2 ** 32 + lo) / timescale;
+  }
+  return null;
+}
+
 function logLine(message) {
   console.log(`${new Date().toISOString()} ${message}`);
 }
@@ -516,8 +537,9 @@ async function handle(req, res) {
       mkdirSync(audioDir, { recursive: true });
       writeFileSync(path.join(audioDir, `${quote.id}.bin`), raw);
     }
+    const audioSeconds = mpeg4DurationSeconds(raw);
     logLine(
-      `POST /voice/upload user=${user.id} quote=${quote.id} clientKey=${clientKey ?? ''} quotes=${quotes.size}`,
+      `POST /voice/upload user=${user.id} quote=${quote.id} clientKey=${clientKey ?? ''} quotes=${quotes.size} audioSeconds=${audioSeconds ?? 'missing'} audioBytes=${raw.length}`,
     );
     send(res, 202, { jobId: quote.voiceJobId, quoteId: quote.id });
     return;
@@ -580,6 +602,14 @@ export function createMockServer() {
 }
 
 async function runSelfTest(port) {
+  const timed = Buffer.alloc(40);
+  timed.write('mvhd', 4);
+  timed[8] = 0;
+  timed.writeUInt32BE(1000, 20);
+  timed.writeUInt32BE(2500, 24);
+  if (mpeg4DurationSeconds(timed) !== 2.5) {
+    throw new Error(`mpeg4 duration parse failed ${mpeg4DurationSeconds(timed)}`);
+  }
   const base = `http://127.0.0.1:${port}`;
   const fixture = path.join(here, 'fixtures', 'sample-quote.wav');
   const wav = writeSampleWav(fixture);

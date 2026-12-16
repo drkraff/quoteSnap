@@ -1,0 +1,18 @@
+appId: com.quotesnap.app
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: quotes-record
+    timeout: 360000
+- tapOn:
+    id: quotes-record
+- extendedWaitUntil:
+    visible: "Tap to stop"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: voice-duration
+    timeout: 20000
+- takeScreenshot: background-started
