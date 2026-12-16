@@ -86,6 +86,7 @@ export type QuotePutLine = {
   unit?: string | null;
   privateNote?: string | null;
   priceSource?: string | null;
+  quantitySource?: string | null;
   optionGroupId?: string | null;
   optionRole?: string | null;
   roomId?: string | null;
@@ -109,6 +110,9 @@ export function lineItemsForQuotePut(items: readonly LineItem[]): QuotePutLine[]
     }
     if (item.priceSource) {
       line.priceSource = item.priceSource;
+    }
+    if (item.quantitySource) {
+      line.quantitySource = item.quantitySource;
     }
     if (item.optionGroupId && item.optionRole) {
       line.optionGroupId = item.optionGroupId;

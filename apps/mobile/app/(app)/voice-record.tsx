@@ -40,6 +40,8 @@ import {
   shouldClearVoiceCheckpointOnLeave,
   shouldPersistRecordingOnBackground,
   voiceAfterStopHref,
+  E2E_VOICE_SAMPLE_NAME,
+  selectPersistedVoiceUri,
   shouldAutoStartVoiceRecording,
   voiceEnqueueFailureUx,
   voiceStopFailureUx,
@@ -306,7 +308,24 @@ export default function VoiceRecordScreen(): JSX.Element {
       if (existing.exists) {
         await FileSystem.deleteAsync(dest, { idempotent: true });
       }
-      await FileSystem.moveAsync({ from: uri, to: dest });
+      const source = await selectPersistedVoiceUri({
+        recordingUri: uri,
+        sampleFlag: process.env.EXPO_PUBLIC_E2E_VOICE_SAMPLE,
+        readSampleUri: async () => {
+          const candidate = `${FileSystem.documentDirectory ?? ''}${E2E_VOICE_SAMPLE_NAME}`;
+          const info = await FileSystem.getInfoAsync(candidate);
+          return info.exists ? candidate : null;
+        },
+      });
+      if (source === uri) {
+        await FileSystem.moveAsync({ from: uri, to: dest });
+      } else {
+        try {
+          await FileSystem.copyAsync({ from: source, to: dest });
+        } catch {
+          await FileSystem.moveAsync({ from: uri, to: dest });
+        }
+      }
       persisted = true;
 
       // Reset audio mode

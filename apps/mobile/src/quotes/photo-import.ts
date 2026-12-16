@@ -108,6 +108,7 @@ export function importedPhotoLine(input: {
     quantity: 1,
     unitPriceCents: null,
     priceSource: 'unknown',
+    quantitySource: 'defaulted',
     clientId: input.clientId && UUID_RE.test(input.clientId) ? input.clientId : newPhotoId(),
   };
   const roomId = input.roomId;

@@ -73,6 +73,7 @@ export type CustomerQuoteSource = {
     privateNote?: string | null;
     notes?: string | null;
     priceSource?: string | null;
+    quantitySource?: string | null;
     optionGroupId?: string | null;
     optionRole?: string | null;
     roomId?: string | null;
@@ -145,6 +146,7 @@ export function toContractorLineItemSync(item: {
   unit?: string | null;
   privateNote?: string | null;
   priceSource?: string | null;
+  quantitySource?: string | null;
   optionGroupId?: string | null;
   optionRole?: string | null;
   roomId?: string | null;
@@ -156,6 +158,7 @@ export function toContractorLineItemSync(item: {
   unit: string | null;
   privateNote: string | null;
   priceSource?: string;
+  quantitySource?: string;
   optionGroupId?: string;
   optionRole?: string;
   roomId?: string | null;
@@ -168,6 +171,7 @@ export function toContractorLineItemSync(item: {
     unit: item.unit ?? null,
     privateNote: normalizePrivateNote(item.privateNote),
     ...(item.priceSource ? { priceSource: item.priceSource } : {}),
+    ...(item.quantitySource ? { quantitySource: item.quantitySource } : {}),
     ...(item.optionGroupId && item.optionRole
       ? { optionGroupId: item.optionGroupId, optionRole: item.optionRole }
       : {}),

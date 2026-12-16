@@ -1,16 +1,21 @@
 /**
  * In-memory API for the Android emulator flow.
  * Voice upload never calls Whisper or GPT. Any audio, including
- * e2e/android/fixtures/sample-quote.wav, becomes one fixed line item.
+ * e2e/android/fixtures/sample-quote.wav, becomes a fixed draft.
+ * The Kitchen faucet stays last so the voice flow can tap it.
  */
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.join(here, '..', '..');
+const backendRequire = createRequire(path.join(repoRoot, 'apps/backend/package.json'));
 export const FIXTURE_LINE_NAME = 'Kitchen faucet';
 const FIXTURE_PRICE_CENTS = 8500;
 const FIXTURE_QUANTITY = 3;
@@ -93,20 +98,75 @@ function bearerUser(req) {
   return users.get(row.userId) ?? null;
 }
 
-function fixtureLine() {
+function originLine(fields) {
   return {
     id: randomUUID(),
     catalogItemId: null,
-    name: FIXTURE_LINE_NAME,
-    quantity: FIXTURE_QUANTITY,
-    unitPriceCents: FIXTURE_PRICE_CENTS,
+    name: fields.name,
+    quantity: fields.quantity,
+    unitPriceCents: fields.unitPriceCents,
     unit: 'each',
-    confidence: 0.92,
-    priceSource: 'spoken',
+    confidence: fields.confidence ?? 0.92,
+    priceSource: fields.priceSource,
+    quantitySource: fields.quantitySource,
     roomId: FIXTURE_ROOM_ID,
     clientId: randomUUID(),
     privateNote: null,
   };
+}
+
+function fixtureLines() {
+  return [
+    originLine({
+      name: 'Blank valve',
+      quantity: 1,
+      unitPriceCents: null,
+      priceSource: 'unknown',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: 'Catalog outlet',
+      quantity: 2,
+      unitPriceCents: 17500,
+      priceSource: 'catalog',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: 'Rate card socket',
+      quantity: 4,
+      unitPriceCents: 5200,
+      priceSource: 'learned',
+      quantitySource: 'heard',
+    }),
+    originLine({
+      name: 'Hourly labor',
+      quantity: 1,
+      unitPriceCents: 7500,
+      priceSource: 'computed',
+      quantitySource: 'defaulted',
+    }),
+    originLine({
+      name: 'Typed disposal',
+      quantity: 2,
+      unitPriceCents: 4000,
+      priceSource: 'known',
+      quantitySource: 'typed',
+    }),
+    originLine({
+      name: FIXTURE_LINE_NAME,
+      quantity: FIXTURE_QUANTITY,
+      unitPriceCents: FIXTURE_PRICE_CENTS,
+      priceSource: 'spoken',
+      quantitySource: 'heard',
+    }),
+  ];
+}
+
+function fixtureTotalCents(lines) {
+  return lines.reduce((sum, line) => {
+    const cents = typeof line.unitPriceCents === 'number' ? line.unitPriceCents : 0;
+    return sum + Math.round(cents * line.quantity);
+  }, 0);
 }
 
 function quoteJson(quote) {
@@ -128,7 +188,72 @@ function quoteJson(quote) {
   };
 }
 
-function createVoiceQuote(user, clientKey) {
+function voiceSampleMode() {
+  return process.env.ANDROID_E2E_VOICE_SAMPLE === '1';
+}
+
+function uploadHasSample(raw) {
+  return raw.includes(readFileSync(path.join(here, 'fixtures', 'sample-quote.wav')));
+}
+
+function spokenDraftFor(user) {
+  const fixtureDir = path.join(repoRoot, 'apps/backend/src/voice/fixtures/labour-100');
+  const transcript = readFileSync(path.join(fixtureDir, 'transcript.txt'), 'utf8').replace(/\n$/, '');
+  const model = JSON.parse(readFileSync(path.join(fixtureDir, 'model.json'), 'utf8'));
+  const rows = [...catalog.values()]
+    .filter((item) => item.contractorId === user.id && item.isArchived !== true)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      unit: item.unit,
+      unitPriceCents: item.unitPriceCents,
+    }));
+  const cli = path.join(repoRoot, 'apps/backend/src/voice/draft-spoken-quote-main.ts');
+  const result = spawnSync(
+    process.execPath,
+    ['--import', backendRequire.resolve('tsx'), cli],
+    {
+      input: JSON.stringify({
+        transcript,
+        model,
+        currencyCode: user.currencyCode,
+        hourlyRateCents: user.hourlyRateCents,
+        catalog: rows,
+      }),
+      encoding: 'utf8',
+      cwd: path.join(repoRoot, 'apps/backend'),
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || 'spoken draft failed');
+  }
+  return JSON.parse(result.stdout);
+}
+
+function writeQuoteText(text) {
+  const file = process.env.ANDROID_E2E_QUOTE_PATH;
+  if (!file) throw new Error('ANDROID_E2E_QUOTE_PATH is unset');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+function linesFromDraft(draft) {
+  return draft.lineItems.map((line) => ({
+    id: randomUUID(),
+    catalogItemId: line.catalogItemId ?? null,
+    name: line.name,
+    quantity: line.quantity,
+    unitPriceCents: line.unitPriceCents ?? 0,
+    unit: line.unit,
+    confidence: line.confidence ?? null,
+    priceSource: line.priceSource ?? null,
+    roomId: null,
+    clientId: randomUUID(),
+    privateNote: null,
+  }));
+}
+
+function createVoiceQuote(user, clientKey, draft) {
   const existingId = clientKey ? clientKeys.get(`${user.id}:${clientKey}`) : undefined;
   if (existingId && quotes.has(existingId)) {
     return quotes.get(existingId);
@@ -140,7 +265,7 @@ function createVoiceQuote(user, clientKey) {
     clientKey: clientKey ?? null,
     status: 'draft_local',
     customerPhone: null,
-    totalCents: FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY,
+    totalCents: draft ? draft.totalCents : fixtureTotalCents(fixtureLines()),
     createdAt,
     updatedAt: createdAt,
     sentAt: null,
@@ -150,8 +275,8 @@ function createVoiceQuote(user, clientKey) {
     clientSentence: null,
     customerName: null,
     exclusions: null,
-    rooms: [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
-    lineItems: [fixtureLine()],
+    rooms: draft ? [] : [{ id: FIXTURE_ROOM_ID, name: FIXTURE_ROOM_NAME, privateNote: null }],
+    lineItems: draft ? linesFromDraft(draft) : fixtureLines(),
   };
   quotes.set(quote.id, quote);
   if (clientKey) clientKeys.set(`${user.id}:${clientKey}`, quote.id);
@@ -191,7 +316,7 @@ function send(res, status, body) {
 }
 
 function logLine(message) {
-  console.log(`${new Date().toISOString()} ${message}`);
+  console.error(`${new Date().toISOString()} ${message}`);
 }
 
 function catalogJson(item) {
@@ -226,6 +351,7 @@ function applyQuoteWrite(quote, body) {
       unit: line.unit ?? null,
       confidence: line.confidence ?? null,
       priceSource: line.priceSource ?? null,
+      quantitySource: line.quantitySource ?? null,
       roomId: line.roomId ?? null,
       clientId: line.clientId ?? null,
       privateNote: line.privateNote ?? null,
@@ -510,7 +636,17 @@ async function handle(req, res) {
 
   if (method === 'POST' && pathname === '/voice/upload') {
     const clientKey = multipartField(raw, 'clientKey');
-    const quote = createVoiceQuote(user, clientKey);
+    let draft = null;
+    if (voiceSampleMode()) {
+      if (!uploadHasSample(raw)) {
+        logLine('POST /voice/upload rejected: body is not the sample recording');
+        send(res, 400, { error: 'Voice sample upload did not contain the sample recording' });
+        return;
+      }
+      draft = spokenDraftFor(user);
+      writeQuoteText(draft.text);
+    }
+    const quote = createVoiceQuote(user, clientKey, draft);
     const audioDir = process.env.ANDROID_E2E_AUDIO_DIR;
     if (audioDir) {
       mkdirSync(audioDir, { recursive: true });
@@ -560,6 +696,7 @@ async function handle(req, res) {
         unit: line.unit,
         confidence: line.confidence ?? undefined,
         priceSource: line.priceSource,
+        quantitySource: line.quantitySource ?? null,
         roomId: line.roomId,
       })),
     });
@@ -644,6 +781,47 @@ async function runSelfTest(port) {
     throw new Error('catalog clientKey did not replay');
   }
 
+  if (voiceSampleMode()) {
+    if (!process.env.ANDROID_E2E_QUOTE_PATH) {
+      throw new Error('ANDROID_E2E_QUOTE_PATH is unset');
+    }
+    const bad = new FormData();
+    bad.append('audio', new Blob([Buffer.from('not-the-sample')]), 'nope.wav');
+    bad.append('clientKey', 'not-the-sample');
+    const rejected = await fetch(`${base}/voice/upload`, { method: 'POST', headers: auth, body: bad });
+    if (rejected.status !== 400) throw new Error(`sample guard ${rejected.status}`);
+    const sampleForm = new FormData();
+    sampleForm.append('audio', new Blob([wav], { type: 'audio/wav' }), 'sample-quote.wav');
+    sampleForm.append('clientKey', 'local-quote-1');
+    const sampleUpload = await fetch(`${base}/voice/upload`, {
+      method: 'POST',
+      headers: auth,
+      body: sampleForm,
+    });
+    if (sampleUpload.status !== 202) throw new Error(`sample upload ${sampleUpload.status}`);
+    const sampleUploaded = await sampleUpload.json();
+    const sampleDraft = await fetch(`${base}/voice/draft/${sampleUploaded.quoteId}`, { headers: auth });
+    const sampleBody = await sampleDraft.json();
+    const sampleLine = sampleBody.lineItems?.[0];
+    if (
+      sampleLine?.name !== 'Labor'
+      || sampleLine.quantity !== 1
+      || sampleLine.unit !== 'job'
+      || sampleLine.unitPriceCents !== 10000
+      || sampleLine.priceSource !== 'spoken'
+      || sampleBody.totalCents !== 10000
+      || (sampleBody.rooms ?? []).length !== 0
+    ) {
+      throw new Error(`voice sample draft ${JSON.stringify(sampleBody)}`);
+    }
+    const quoteText = readFileSync(process.env.ANDROID_E2E_QUOTE_PATH, 'utf8');
+    if (quoteText !== 'Labor | 1 job | $100.00 | $100.00\nSubtotal | $100.00\n') {
+      throw new Error(`quote text ${JSON.stringify(quoteText)}`);
+    }
+    console.log('mock-api voice-sample self-test ok');
+    return;
+  }
+
   const form = new FormData();
   form.append('audio', new Blob([wav], { type: 'audio/wav' }), 'sample-quote.wav');
   form.append('clientKey', 'local-quote-1');
@@ -660,13 +838,26 @@ async function runSelfTest(port) {
 
   const draft = await fetch(`${base}/voice/draft/${uploaded.quoteId}`, { headers: auth });
   const draftBody = await draft.json();
-  if (draftBody.lineItems?.[0]?.name !== FIXTURE_LINE_NAME) {
+  const faucet = draftBody.lineItems?.find((line) => line.name === FIXTURE_LINE_NAME);
+  if (!faucet || draftBody.lineItems.at(-1)?.name !== FIXTURE_LINE_NAME) {
     throw new Error(`draft line missing ${JSON.stringify(draftBody)}`);
   }
-  if (draftBody.lineItems[0].quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== FIXTURE_PRICE_CENTS * FIXTURE_QUANTITY) {
+  const originKey = draftBody.lineItems
+    .map((line) => `${line.priceSource}:${line.quantitySource}:${line.unitPriceCents ?? 0}`)
+    .join(',');
+  if (
+    originKey !==
+    'unknown:heard:0,catalog:heard:17500,learned:heard:5200,computed:defaulted:7500,known:typed:4000,spoken:heard:8500'
+  ) {
+    throw new Error(`draft origins ${originKey}`);
+  }
+  if (faucet.quantity !== FIXTURE_QUANTITY || draftBody.totalCents !== fixtureTotalCents(draftBody.lineItems)) {
     throw new Error(`draft should already be quantity ${FIXTURE_QUANTITY} ${JSON.stringify(draftBody)}`);
   }
-  if (draftBody.rooms?.[0]?.name !== FIXTURE_ROOM_NAME || draftBody.lineItems[0].roomId !== FIXTURE_ROOM_ID) {
+  if (
+    draftBody.rooms?.[0]?.name !== FIXTURE_ROOM_NAME ||
+    draftBody.lineItems.some((line) => line.roomId !== FIXTURE_ROOM_ID)
+  ) {
     throw new Error(`draft should already be in ${FIXTURE_ROOM_NAME} ${JSON.stringify(draftBody)}`);
   }
 
@@ -677,7 +868,7 @@ async function runSelfTest(port) {
     body: JSON.stringify({
       totalCents: FIXTURE_PRICE_CENTS * 3,
       rooms: [{ id: roomId, name: 'Kitchen' }],
-      lineItems: [{ ...draftBody.lineItems[0], quantity: 3, roomId }],
+      lineItems: [{ ...faucet, quantity: 3, roomId }],
     }),
   });
   if (updated.status !== 200) throw new Error(`put ${updated.status}`);

@@ -49,10 +49,24 @@ export function draftPriceSourceLabel(flag: DraftPriceFlag): string | null {
   }
 }
 
-/**
- * Short grey tag on a draft line. Catalog, learned, and typed prices stay
- * quiet (Known). Blank cents say the price is missing — never a guessed dollar.
- */
+const PRICE_ORIGIN_CAPTIONS: Partial<Record<PriceSource, string>> = {
+  spoken: 'you said',
+  computed: 'your rate',
+  catalog: 'catalog',
+  learned: 'rate card',
+  known: 'typed',
+};
+
+export function priceOriginLabel(
+  priceSource: string | null | undefined,
+  unitPriceCents: number | null | undefined,
+): string | null {
+  if (priceSource == null || unitPriceCents == null || unitPriceCents <= 0) {
+    return null;
+  }
+  return PRICE_ORIGIN_CAPTIONS[priceSource as PriceSource] ?? null;
+}
+
 export function draftPriceSourceTag(flag: DraftPriceFlag): string | null {
   switch (flag) {
     case 'spoken':
@@ -60,7 +74,7 @@ export function draftPriceSourceTag(flag: DraftPriceFlag): string | null {
     case 'computed':
       return 'your rate';
     case 'unknown':
-      return 'needs price';
+      return null;
     case 'known':
       return null;
   }

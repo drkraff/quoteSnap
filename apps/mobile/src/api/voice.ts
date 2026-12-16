@@ -58,6 +58,7 @@ export interface DraftLineItemsResponse {
     unit?: string | null;
     confidence: number | undefined;
     priceSource?: string | null;
+    quantitySource?: string | null;
     roomId?: string | null;
   }>;
 }

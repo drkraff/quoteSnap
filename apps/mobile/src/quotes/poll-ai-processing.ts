@@ -23,6 +23,7 @@ export type RemoteQuoteLineItem = {
   unit?: string | null;
   confidence?: number | null;
   priceSource?: string | null;
+  quantitySource?: string | null;
 };
 
 export type RemoteQuoteForPoll = {

@@ -17,7 +17,7 @@ import {
   isLaborLine,
   resolveDraftPriceEdit,
 } from '../../quotes/material-markup';
-import { draftPriceFlag, draftPriceSourceLabel, type PriceSource } from '../../utils/price-source';
+import { priceOriginLabel, type PriceSource } from '../../utils/price-source';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 
 export type PriceEditSave = {
@@ -88,9 +88,7 @@ export function PriceEditSheet({
     ? unitPriceText
     : centsToDollarText(resolved.unitPriceCents);
 
-  const sourceLabel = draftPriceSourceLabel(
-    draftPriceFlag(resolved.priceSource, resolved.unitPriceCents),
-  );
+  const sourceLabel = priceOriginLabel(resolved.priceSource, resolved.unitPriceCents);
 
   function handleSave(): void {
     if (costText.trim() !== '' && parsedCost == null) {

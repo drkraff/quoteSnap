@@ -3,6 +3,7 @@ import { parseOptionGroupId, parseOptionRole } from '../quotes/option-groups';
 import { assignNormalizedPrivateNote } from '../quotes/private-notes';
 import { parseRoomId } from '../quotes/rooms';
 import type { LineItem } from '../utils/line-items';
+import { parseQuantitySource } from '../utils/quantity-source';
 import { parsePriceSource } from '../utils/price-source';
 
 export function toDraftLineItems(
@@ -30,6 +31,10 @@ export function toDraftLineItems(
     const priceSource = parsePriceSource(item.priceSource);
     if (priceSource) {
       line.priceSource = priceSource;
+    }
+    const quantitySource = parseQuantitySource(item.quantitySource);
+    if (quantitySource) {
+      line.quantitySource = quantitySource;
     }
     const optionGroupId = parseOptionGroupId(item.optionGroupId);
     const optionRole = parseOptionRole(item.optionRole);

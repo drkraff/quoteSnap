@@ -1,6 +1,7 @@
 import type { QuoteLineItemResponse, QuoteResponse } from '../api/quotes';
 import { parseLineItems, serializeLineItems, type LineItem } from '../utils/line-items';
 import { parseOptionGroupId, parseOptionRole } from './option-groups';
+import { parseQuantitySource } from '../utils/quantity-source';
 import { parsePriceSource } from '../utils/price-source';
 import { normalizeCustomerName, normalizeExclusions } from './customer-fields';
 import { normalizePrivateNote, assignNormalizedPrivateNote } from './private-notes';
@@ -88,6 +89,9 @@ export function lineItemsFromDraftJson(json: string): QuoteLineItemResponse[] {
     if (item.priceSource) {
       row.priceSource = item.priceSource;
     }
+    if (item.quantitySource) {
+      row.quantitySource = item.quantitySource;
+    }
     if (item.optionGroupId && item.optionRole) {
       row.optionGroupId = item.optionGroupId;
       row.optionRole = item.optionRole;
@@ -123,6 +127,10 @@ export function remoteLineItemsToDraftJson(
     const priceSource = parsePriceSource(item.priceSource);
     if (priceSource) {
       line.priceSource = priceSource;
+    }
+    const quantitySource = parseQuantitySource(item.quantitySource);
+    if (quantitySource) {
+      line.quantitySource = quantitySource;
     }
     const optionGroupId = parseOptionGroupId(item.optionGroupId);
     const optionRole = parseOptionRole(item.optionRole);
