@@ -1,0 +1,7 @@
+{
+  "name": "recording-foreground",
+  "platforms": ["android"],
+  "android": {
+    "modulesClassNames": ["expo.modules.recordingforeground.RecordingForegroundModule"]
+  }
+}
