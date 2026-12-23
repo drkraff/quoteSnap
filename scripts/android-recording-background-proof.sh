@@ -12,6 +12,22 @@ export PATH="${ANDROID_HOME:-$HOME/android-sdk}/platform-tools:${HOME}/.maestro/
 
 exec > >(tee "$LOG") 2>&1
 
+SERVICE_LOG="$ARTIFACTS/logcat-service.txt"
+SERVICE_LOG_PID=""
+: >"$SERVICE_LOG"
+adb logcat -c || true
+stdbuf -oL adb logcat -v time -s RecordingForeground:I >>"$SERVICE_LOG" 2>&1 &
+SERVICE_LOG_PID=$!
+
+stop_service_log() {
+  if [[ -n "$SERVICE_LOG_PID" ]]; then
+    kill "$SERVICE_LOG_PID" >/dev/null 2>&1 || true
+    wait "$SERVICE_LOG_PID" 2>/dev/null || true
+    SERVICE_LOG_PID=""
+  fi
+}
+trap stop_service_log EXIT
+
 screencap() {
   local id=""
   if [[ -n "${DISPLAY:-}" ]] && command -v xwininfo >/dev/null 2>&1 && command -v import >/dev/null 2>&1; then
@@ -176,7 +192,7 @@ maestro test --test-output-dir "$ARTIFACTS/maestro-background-finish" \
 FINISH=$?
 set -e
 find "$ARTIFACTS/maestro-background-start" "$ARTIFACTS/maestro-background-continue" "$ARTIFACTS/maestro-background-finish" -name '*.png' -exec cp -f {} "$SHOTS/" \; 2>/dev/null || true
-adb logcat -d -s RecordingForeground:I >"$ARTIFACTS/logcat-service.txt" || true
+stop_service_log
 if [[ "$FINISH" != 0 ]]; then
   echo "finish flow failed ($FINISH). screenshots are in $SHOTS" >&2
   exit "$FINISH"
@@ -194,12 +210,12 @@ if ! printf '%s' "$QUOTE" | grep -F "After the call" >/dev/null; then
   echo "draft is missing speech from after the interruption" >&2
   exit 1
 fi
-adb logcat -d -s RecordingForeground:I >"$ARTIFACTS/logcat-service.txt" || true
-if ! grep -F "recording foreground service started" "$ARTIFACTS/logcat-service.txt" >/dev/null; then
+stop_service_log
+if ! grep -F "recording foreground service started" "$SERVICE_LOG" >/dev/null; then
   echo "logcat is missing the foreground service start" >&2
   exit 1
 fi
-if ! grep -F "recording foreground service stopped" "$ARTIFACTS/logcat-service.txt" >/dev/null; then
+if ! grep -F "recording foreground service stopped" "$SERVICE_LOG" >/dev/null; then
   echo "logcat is missing the foreground service stop" >&2
   exit 1
 fi
