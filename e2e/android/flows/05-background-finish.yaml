@@ -1,0 +1,28 @@
+appId: com.quotesnap.app
+---
+- extendedWaitUntil:
+    visible: "Tap to stop"
+    timeout: 20000
+- tapOn:
+    id: voice-mic
+- extendedWaitUntil:
+    visible:
+      id: building-quote
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: building-quote
+    timeout: 45000
+- scrollUntilVisible:
+    element: "Before the call"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- scrollUntilVisible:
+    element: "After the call"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: background-draft

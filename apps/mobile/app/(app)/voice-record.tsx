@@ -72,6 +72,22 @@ import {
 
 type RecordingState = 'idle' | 'recording' | 'held' | 'stopped';
 
+const PROOF_SEGMENT_FILES = ['vela-segment-before.m4a', 'vela-segment-after.m4a'];
+const backgroundProof = process.env.EXPO_PUBLIC_E2E_BACKGROUND_PROOF === '1';
+const DURATION_TICK_MS = backgroundProof ? 2000 : 500;
+
+async function stampProofSegment(uri: string, index: number): Promise<void> {
+  if (process.env.EXPO_PUBLIC_E2E_BACKGROUND_PROOF !== '1') return;
+  const name = PROOF_SEGMENT_FILES[index];
+  if (!name) return;
+  const from = `${FileSystem.documentDirectory ?? ''}${name}`;
+  const info = await FileSystem.getInfoAsync(from);
+  if (!info.exists || info.isDirectory) {
+    throw new Error(`Missing background proof clip ${name}`);
+  }
+  await FileSystem.copyAsync({ from, to: uri });
+}
+
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -278,7 +294,7 @@ export default function VoiceRecordScreen(): JSX.Element {
           const segment = durationSecondsFromMillis(status.durationMillis ?? 0);
           setDurationSeconds(memoSeconds(heldSecondsRef.current, segment));
         }).catch(() => undefined);
-      }, 500);
+      }, DURATION_TICK_MS);
 
       const contractorId = useAuthStore.getState().contractor?.id ?? '';
       const reuseId = parseReuseQuoteId(reuseQuoteId);
@@ -531,6 +547,7 @@ export default function VoiceRecordScreen(): JSX.Element {
         setPhase(segmentsRef.current.length > 0 ? 'held' : 'idle');
         return;
       }
+      await stampProofSegment(saved.uri, segmentsRef.current.length);
       heldSecondsRef.current += saved.seconds;
       const sources = [...segmentsRef.current, saved.uri];
       segmentsRef.current = sources;
@@ -579,6 +596,7 @@ export default function VoiceRecordScreen(): JSX.Element {
       if (recordingRef.current) {
         const saved = await finalizeLive();
         if (saved) {
+          await stampProofSegment(saved.uri, sources.length);
           heldSecondsRef.current += saved.seconds;
           sources.push(saved.uri);
         }
@@ -697,7 +715,7 @@ export default function VoiceRecordScreen(): JSX.Element {
             </Pressable>
           </View>
         ) : null}
-        {isRecording && (
+        {isRecording && !backgroundProof && (
           <View style={styles.waveformContainer}>
             <RecordingWaveform isRecording={isRecording} />
           </View>

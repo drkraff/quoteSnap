@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AFTER_LINE, BEFORE_LINE, speechLinesInUpload } from './segment-speech.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(here, '..', '..');
@@ -192,6 +193,10 @@ function voiceSampleMode() {
   return process.env.ANDROID_E2E_VOICE_SAMPLE === '1';
 }
 
+function backgroundProofMode() {
+  return process.env.ANDROID_E2E_BACKGROUND_PROOF === '1';
+}
+
 function uploadHasSample(raw) {
   return raw.includes(readFileSync(path.join(here, 'fixtures', 'sample-quote.wav')));
 }
@@ -313,6 +318,27 @@ function send(res, status, body) {
     'content-length': Buffer.byteLength(payload),
   });
   res.end(payload);
+}
+
+function mpeg4DurationSeconds(buffer) {
+  const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const at = bytes.indexOf(Buffer.from('mvhd'));
+  if (at < 0) return null;
+  const version = bytes[at + 4];
+  if (version === 0 && at + 23 < bytes.length) {
+    const timescale = bytes.readUInt32BE(at + 16);
+    const duration = bytes.readUInt32BE(at + 20);
+    if (!timescale) return null;
+    return duration / timescale;
+  }
+  if (version === 1 && at + 35 < bytes.length) {
+    const timescale = bytes.readUInt32BE(at + 24);
+    const hi = bytes.readUInt32BE(at + 28);
+    const lo = bytes.readUInt32BE(at + 32);
+    if (!timescale) return null;
+    return (hi * 2 ** 32 + lo) / timescale;
+  }
+  return null;
 }
 
 function logLine(message) {
@@ -645,6 +671,25 @@ async function handle(req, res) {
       }
       draft = spokenDraftFor(user);
       writeQuoteText(draft.text);
+    } else if (backgroundProofMode()) {
+      const names = speechLinesInUpload(raw);
+      logLine(
+        `speechBefore=${names.includes(BEFORE_LINE) ? 'yes' : 'no'} speechAfter=${names.includes(AFTER_LINE) ? 'yes' : 'no'}`,
+      );
+      const lineItems = names.map((name) => ({
+        name,
+        quantity: 1,
+        unitPriceCents: 1000,
+        unit: 'each',
+        confidence: 1,
+        priceSource: 'spoken',
+      }));
+      draft = {
+        lineItems,
+        totalCents: lineItems.length * 1000,
+        text: names.join('\n'),
+      };
+      writeQuoteText(draft.text);
     }
     const quote = createVoiceQuote(user, clientKey, draft);
     const audioDir = process.env.ANDROID_E2E_AUDIO_DIR;
@@ -652,8 +697,9 @@ async function handle(req, res) {
       mkdirSync(audioDir, { recursive: true });
       writeFileSync(path.join(audioDir, `${quote.id}.bin`), raw);
     }
+    const audioSeconds = mpeg4DurationSeconds(raw);
     logLine(
-      `POST /voice/upload user=${user.id} quote=${quote.id} clientKey=${clientKey ?? ''} quotes=${quotes.size}`,
+      `POST /voice/upload user=${user.id} quote=${quote.id} clientKey=${clientKey ?? ''} quotes=${quotes.size} audioSeconds=${audioSeconds ?? 'missing'} audioBytes=${raw.length}`,
     );
     send(res, 202, { jobId: quote.voiceJobId, quoteId: quote.id });
     return;
@@ -717,6 +763,15 @@ export function createMockServer() {
 }
 
 async function runSelfTest(port) {
+  delete process.env.ANDROID_E2E_BACKGROUND_PROOF;
+  const timed = Buffer.alloc(40);
+  timed.write('mvhd', 4);
+  timed[8] = 0;
+  timed.writeUInt32BE(1000, 20);
+  timed.writeUInt32BE(2500, 24);
+  if (mpeg4DurationSeconds(timed) !== 2.5) {
+    throw new Error(`mpeg4 duration parse failed ${mpeg4DurationSeconds(timed)}`);
+  }
   const base = `http://127.0.0.1:${port}`;
   const fixture = path.join(here, 'fixtures', 'sample-quote.wav');
   const wav = writeSampleWav(fixture);
