@@ -176,6 +176,7 @@ maestro test --test-output-dir "$ARTIFACTS/maestro-background-finish" \
 FINISH=$?
 set -e
 find "$ARTIFACTS/maestro-background-start" "$ARTIFACTS/maestro-background-continue" "$ARTIFACTS/maestro-background-finish" -name '*.png' -exec cp -f {} "$SHOTS/" \; 2>/dev/null || true
+adb logcat -d -s RecordingForeground:I >"$ARTIFACTS/logcat-service.txt" || true
 if [[ "$FINISH" != 0 ]]; then
   echo "finish flow failed ($FINISH). screenshots are in $SHOTS" >&2
   exit "$FINISH"

@@ -444,7 +444,10 @@ install_and_metro() {
   adb install -r "$apk"
   adb reverse tcp:8081 tcp:8081 || true
   adb shell pm grant com.quotesnap.app android.permission.RECORD_AUDIO || true
-  adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
+  sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+  if [[ "${sdk:-0}" -ge 33 ]]; then
+    adb shell pm grant com.quotesnap.app android.permission.POST_NOTIFICATIONS || true
+  fi
   cd "$ROOT/apps/mobile"
   npx expo start --port 8081 --non-interactive >"$ARTIFACTS/metro.log" 2>&1 &
   METRO_PID=$!

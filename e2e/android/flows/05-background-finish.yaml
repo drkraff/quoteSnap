@@ -13,10 +13,16 @@ appId: com.quotesnap.app
     notVisible:
       id: building-quote
     timeout: 45000
-- extendedWaitUntil:
-    visible: "Before the call"
+- scrollUntilVisible:
+    element: "Before the call"
+    direction: DOWN
     timeout: 30000
-- extendedWaitUntil:
-    visible: "After the call"
+    visibilityPercentage: 100
+    centerElement: true
+- scrollUntilVisible:
+    element: "After the call"
+    direction: DOWN
     timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
 - takeScreenshot: background-draft
